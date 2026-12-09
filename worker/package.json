@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "cf dev",
     "typecheck": "tsc --noEmit",
-    "build": "wrangler deploy --dry-run",
+    "build": "cf build",
     "test": "node --test tests/*.test.mjs",
-    "deploy": "wrangler deploy",
-    "tail": "wrangler tail"
+    "deploy": "cf deploy --no-provision",
+    "tail": "cf observability tail --worker lotus-wisdom-mcp"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
@@ -16,7 +16,8 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261030.1",
+    "cf": "^1.0.0",
     "typescript": "^7.0.2",
-    "wrangler": "^4.156.0"
+    "wrangler": "^4.172.1"
   }
 }

@@ -5,9 +5,10 @@ Remote MCP server deployment of Lotus Wisdom on Cloudflare Workers — a fully s
 ## Deploy
 
 ```bash
+bun run build:app
 cd worker
-bun install
-bunx wrangler deploy
+bun install --frozen-lockfile
+bun run deploy
 ```
 
 Your server will be at `https://lotus-wisdom-mcp.<account>.workers.dev/mcp`.
@@ -39,7 +40,7 @@ For clients that only support stdio, use `mcp-remote`:
 ## Local dev
 
 ```bash
-bunx wrangler dev
+bun run dev
 ```
 
 Server runs at `http://localhost:8787/mcp`.
@@ -57,9 +58,7 @@ bun audit
 The worker depends only on `@modelcontextprotocol/server` (SDK v2) for MCP; it
 no longer uses the `agents` SDK or the v1 `@modelcontextprotocol/sdk`.
 
-Wrangler 4.156.0's resolved Miniflare dependency requires the patched Undici
-7.30.1, so the temporary Undici override is no longer needed. Keep the
-dependency audit and local HTTP regression green when updating Worker tooling.
+Cloudflare CLI builds the Worker with the project-local Wrangler bundler.
 
 ## Architecture
 
