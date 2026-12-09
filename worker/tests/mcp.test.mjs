@@ -4,7 +4,7 @@ import { unstable_dev } from "wrangler";
 
 test("worker serves JSON MCP requests and reconstructs stateless journeys", { timeout: 60_000 }, async () => {
   const worker = await unstable_dev("src/index.ts", {
-    config: "wrangler.jsonc",
+    config: "wrangler.config.ts",
     local: true,
     ip: "127.0.0.1",
     port: 0,

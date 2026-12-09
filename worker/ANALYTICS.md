@@ -206,11 +206,9 @@ To improve detection: query the "Discover unknown clients" SQL above periodicall
 
 ## Configuration
 
-**wrangler.jsonc** binding:
-```jsonc
-"analytics_engine_datasets": [
-  { "binding": "ANALYTICS", "dataset": "lotus_wisdom_usage" }
-]
+**cloudflare.config.ts** binding:
+```ts
+ANALYTICS: bindings.analyticsEngineDataset({ name: "lotus_wisdom_usage" })
 ```
 
 **Env type** in `src/index.ts`:
