@@ -11,13 +11,13 @@
     "tail": "cf observability tail --worker lotus-wisdom-mcp"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261030.1",
-    "cf": "^1.0.0",
+    "@cloudflare/workers-types": "^5.20261209.1",
+    "cf": "^1.1.0",
     "typescript": "^7.0.2",
-    "wrangler": "^4.172.1"
+    "wrangler": "^4.173.1"
   }
 }
