@@ -36666,7 +36666,7 @@ function structuredContentFor(result) {
 }
 
 // src/shared/version.ts
-var VERSION2 = "0.10.0";
+var VERSION2 = "0.11.0";
 
 // src/shared/tool-defs.ts
 var SERVER_NAME = "lotus-wisdom";
