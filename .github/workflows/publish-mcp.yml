@@ -1,17 +1,21 @@
 name: CI & publish
 
 # Verification (typechecks, tests, builds, audits) runs on PRs to main, version
-# tags, and manual registry recovery. Tag pushes publish to npm, wait for the
-# package to become visible, then register with MCP Registry. Manual recovery
-# registers an existing tag without republishing npm. Both use GitHub OIDC:
+# tags, and manual registry recovery. Tag pushes deploy the hosted Worker,
+# publish to npm, wait for the package to become visible, then register with
+# MCP Registry. Manual recovery registers an existing tag without redeploying or
+# republishing npm. npm and the Registry use GitHub OIDC:
 #   - npm: requires a Trusted Publisher configured for this repo + this workflow
 #     on npmjs.com (package Settings -> Trusted Publisher). npm >= 11.5.1
 #     auto-detects the Actions OIDC and publishes with provenance, no token.
 #   - MCP Registry: `mcp-publisher login github-oidc` proves ownership of the
 #     io.github.linxule/* namespace.
+# The Worker deploy has no OIDC route, so it reads two repository secrets:
+# CLOUDFLARE_API_TOKEN (the "Edit Cloudflare Workers" template, limited to this
+# account and zone) and CLOUDFLARE_ACCOUNT_ID.
 #
 # Release flow: bump src/shared/version.ts -> `bun run sync-version` -> commit ->
-# `git tag vX.Y.Z && git push origin vX.Y.Z`. No tokens, no manual publish.
+# `git tag vX.Y.Z && git push origin vX.Y.Z`. No manual deploy or publish.
 
 on:
   workflow_dispatch:
@@ -98,6 +102,20 @@ jobs:
         run: |
           PKG="v$(node -p "require('./package.json').version")"
           [ "$PKG" = "$RELEASE_TAG" ] || { echo "Tag $RELEASE_TAG != package $PKG"; exit 1; }
+
+      # Before anything is published: the Registry entry names this endpoint, so
+      # it should serve the version by the time the Registry announces it. If the
+      # deploy fails, nothing has been published and the run can be started again.
+      - name: Deploy Worker (tags only)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "The CLOUDFLARE_API_TOKEN secret is not set"; exit 1; }
+          bun run deploy
 
       - name: Publish to npm (tags only, OIDC Trusted Publishing)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
