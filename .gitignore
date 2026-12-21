@@ -1,5 +1,7 @@
-# Dependency directories
-node_modules/
+# Dependency directories. No trailing slash: node_modules may be a symlink into
+# node_modules.nosync/, which keeps installs out of iCloud sync.
+node_modules
+node_modules.nosync/
 
 # Build output — keep the published artifacts (dist/bundle.js, dist/journey.html)
 # tracked so Smithery/source consumers have them, but ignore the tsc dev-only
