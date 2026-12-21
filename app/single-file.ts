@@ -17,7 +17,11 @@ export function singleFileApp(): Plugin {
         rolldownOptions: { output: { codeSplitting: false } },
       },
     }),
-    generateBundle(_options, bundle) {
+    // `order: "post"` runs this after Vite's own generateBundle pass, which
+    // resolves its dynamic-import preload markers. `enforce: "post"` alone
+    // still lands before that pass, and the marker's format is Vite-internal
+    // (8.4 added a hash suffix), so it is left to Vite and only checked here.
+    generateBundle: { order: "post", handler(_options, bundle) {
       const entry = bundle["mcp-app.html"];
       if (!entry || entry.type !== "asset") {
         this.error("Expected the mcp-app.html entry for the single-file MCP app");
@@ -35,9 +39,10 @@ export function singleFileApp(): Plugin {
             this.error(`Cannot inline ${filename}: it still imports other modules`);
           }
           pattern = new RegExp(`<script\\b([^>]*?)\\s+src="(?:\\./)?${escapedName}"([^>]*)>\\s*</script>`, "g");
-          const code = output.code
-            .replace(/"?__VITE_PRELOAD__"?/g, "void 0")
-            .replace(/<(?=\/script\b|!--)/gi, "\\x3C");
+          if (output.code.includes("__VITE_PRELOAD__")) {
+            this.error(`Cannot inline ${filename}: Vite left a preload marker unresolved`);
+          }
+          const code = output.code.replace(/<(?=\/script\b|!--)/gi, "\\x3C");
           // Use a callback below so dollar signs in bundled code stay literal.
           html = html.replace(pattern, (_tag, before: string, after: string) =>
             `<script${before}${after}>${code}</script>`);
@@ -55,6 +60,6 @@ export function singleFileApp(): Plugin {
         delete bundle[filename];
       }
       entry.source = html;
-    },
+    } },
   };
 }
