@@ -55,11 +55,13 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-      - name: Test
-        run: bun run test
-
+      # Build first: tests/cli.test.ts runs dist/bundle.js, and it should be the
+      # bundle this run publishes, not the copy committed to the repository.
       - name: Build package
         run: bun run build
+
+      - name: Test
+        run: bun run test
 
       - name: Smoke test packaged CLI
         timeout-minutes: 5
