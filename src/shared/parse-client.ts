@@ -32,11 +32,12 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 // What a request says about its sender, for analytics. A 2026-07-28 request
-// states its protocol revision and names its client in `params._meta` on every
-// call. Earlier revisions put the revision in the MCP-Protocol-Version header
-// (some clients omit it) and the client's name only in `initialize`, which a
-// stateless server cannot join to later tool calls. Nothing here checks the
-// era: whatever the caller sent in those two places is stored as given, capped.
+// states its protocol revision in `params._meta` on every call and should name
+// its client there too. Earlier revisions put the revision in the
+// MCP-Protocol-Version header (some clients omit it) and the client's name
+// only in `initialize`, which a stateless server cannot join to later tool
+// calls. Nothing here checks the era: whatever the caller sent in those two
+// places is stored as given, capped.
 export function requestIdentity(
   params: unknown,
   headerVersion?: string | null,

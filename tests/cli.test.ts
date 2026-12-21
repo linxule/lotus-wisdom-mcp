@@ -70,7 +70,11 @@ it.each(cases)("starts the packaged CLI through %s for a %s client", async (name
 // a session's own connection: `server/discover`, and a revision the server
 // does not serve.
 function speak() {
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../dist/bundle.js", import.meta.url))]);
+  // stderr is compared exactly below, so the runner's environment must not add
+  // to it: LOTUS_DEBUG logs every step, and NODE_OPTIONS can make Node speak.
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../dist/bundle.js", import.meta.url))], {
+    env: { ...process.env, LOTUS_DEBUG: "", NODE_OPTIONS: "" },
+  });
   const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let stderr = "";
   child.stderr.on("data", (chunk) => { stderr += chunk; });

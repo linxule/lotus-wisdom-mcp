@@ -35,7 +35,7 @@ Unified schema with three event types, all indexed on client name.
 
 **Key**: `double3` records the submitted `nextStepNeeded` flag. Normal steps can return `WISDOM_READY` with any valid tag when that flag is false; `begin` and meditation steps have separate response paths. These events are recorded before tool validation and do not include the `isMeditation` flag or result status, so completion-request counts do not prove successful completion. Missing step numbers and total counts are recorded as `0`, before schema defaults are applied. A value of the wrong type is recorded as if it were missing, and a tag is cut to 32 characters.
 
-**Protocol revision and client identity (blob5, blob6)**: a `2026-07-28` request states its protocol revision and names its client (`name/version`) in `params._meta` on every call, so both are recorded for each `step` and `summary` event. A 2025-era client names its revision in the `MCP-Protocol-Version` header, which some clients omit, and identifies itself only in `initialize`. The stateless Worker cannot join that to later tool calls, so `blob6` is empty for a 2025-era request unless its sender adds the `_meta` key anyway, and `blob4`/`index1` remain the only clue to who such a client is. The Worker does not check the era: both values come from the caller and are stored as sent, cut to 32 and 100 characters. Rows written before December 2026 have neither blob.
+**Protocol revision and client identity (blob5, blob6)**: a `2026-07-28` request states its protocol revision in `params._meta` on every call and should name its client (`name/version`) there too. Both are recorded for each `step` and `summary` event; `blob6` is empty when a client leaves its name out. A 2025-era client names its revision in the `MCP-Protocol-Version` header, which some clients omit, and identifies itself only in `initialize`. The stateless Worker cannot join that to later tool calls, so `blob6` is empty for a 2025-era request unless its sender adds the `_meta` key anyway, and `blob4`/`index1` remain the only clue to who such a client is. The Worker does not check the era: both values come from the caller and are stored as sent, cut to 32 and 100 characters. Rows written before December 2026 have neither blob.
 
 ### What's NOT tracked (v4 change)
 
@@ -91,7 +91,7 @@ ORDER BY tool_calls DESC
 
 ### Clients that name themselves
 
-These are the requests that named their client in `_meta`, which `2026-07-28` requires. Compare `client_info` with the User-Agent label to find clients `parseClient()` files under `unknown`.
+These are the requests that named their client in `_meta`. `2026-07-28` asks clients to, but does not require it, so a client missing here may simply not have said. Compare `client_info` with the User-Agent label to find clients `parseClient()` files under `unknown`.
 
 ```sql
 SELECT

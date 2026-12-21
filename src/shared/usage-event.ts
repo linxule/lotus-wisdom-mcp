@@ -47,7 +47,7 @@ export function sessionEvent(
 
 // A POSTed JSON-RPC message, when it calls one of the two tools; null for
 // everything else. Built from the request as sent, before the server validates
-// it, so a malformed argument is recorded as empty or zero.
+// it, so a malformed argument is recorded as if it were missing.
 export function toolCallEvent(
   body: unknown,
   userAgent: string,

@@ -160,15 +160,17 @@ export default function createServer() {
 }
 
 // STDIO mode (npx, local dev, Claude Code, Smithery). serveStdio owns the
-// transport and settles the protocol era from the connection's first message:
-// one carrying the 2026-07-28 `_meta` envelope (`server/discover` or any other
-// request), or `initialize` from an earlier client. Either way one
-// createServer() instance serves the connection, so the in-process journey
-// above still accumulates across its tool calls.
+// transport and settles the protocol era from what the client sends first: a
+// request carrying the 2026-07-28 `_meta` envelope, or `initialize` from an
+// earlier client. (`server/discover` alone settles nothing: it is answered
+// provisionally and the next request decides.) One createServer() instance
+// then serves the connection, so the in-process journey above still
+// accumulates across its tool calls.
 //
-// serveStdio builds that instance when the first message arrives and answers a
-// failure on the wire, so nothing here throws: onerror is the only place a
-// broken server or a rejected request becomes visible.
+// Nothing here throws. serveStdio builds the instance when a client first
+// needs one and answers failures on the wire. Some of them (a server that
+// fails to build, a revision it does not serve) it also reports, and only
+// through onerror.
 export async function startStdioServer() {
   const handle = serveStdio(() => createServer(), {
     onerror: (error) => console.error("Lotus Wisdom MCP Server error:", error),

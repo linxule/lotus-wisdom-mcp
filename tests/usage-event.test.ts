@@ -64,7 +64,7 @@ describe("toolCallEvent", () => {
     });
   });
 
-  it("records malformed arguments as empty or zero, and caps long values", () => {
+  it("records malformed arguments as if missing, and caps long values", () => {
     const body = call("lotuswisdom", {
       tag: 7,
       stepNumber: "2",

@@ -184,26 +184,32 @@ function createWisdomServer(): McpServer {
 
 // The endpoint speaks two wire dialects from the one server factory above:
 //
-//   - 2026-07-28: no handshake. Each request carries its protocol version and
-//     client identity in `_meta`, and `server/discover` advertises what the
-//     server supports. Served by the SDK's createMcpHandler.
+//   - 2026-07-28: no handshake. Each request carries its protocol version in
+//     `_meta` and should name its client there, and `server/discover`
+//     advertises what the server supports. Served by the SDK's createMcpHandler.
 //   - 2025-11-25 and earlier: the `initialize` handshake. Served by a
 //     per-request transport with enableJsonResponse, because Claude Desktop
 //     Connectors need JSON to render the ext-apps UI from resources/read.
 //
 // createMcpHandler could serve the older clients itself, but its built-in leg
 // answers them over SSE, so it runs with `legacy: "reject"` and those requests
-// are routed around it. Both legs build a fresh server per request and return
-// each result as a single JSON body; journey continuity is the client's,
-// through previousJourney. The one stream is the 2026 `subscriptions/listen`,
-// which the revision defines as SSE: with no change notifications to deliver,
-// the SDK acknowledges it and closes it at once.
+// are routed around it. Both legs build a fresh server per request and answer
+// it with a single JSON body; journey continuity is the client's, through
+// previousJourney. The one exception is the 2026 `subscriptions/listen`, which
+// the revision defines as an SSE stream: with no change notifications to
+// deliver, the SDK sends an empty acknowledgement and the result, then closes.
 
-// createMcpHandler never throws: it answers a failed or rejected request itself
-// and reports it only here.
+// createMcpHandler never throws. It answers a failed or refused request itself,
+// and what it reports, it reports only through onerror. A refusal quotes the
+// request it refuses, so the line is cut short and kept to one line: otherwise
+// any caller could write megabytes of its own text into Workers Logs.
 const modernHandler = createMcpHandler(createWisdomServer, {
   legacy: "reject",
-  onerror: (error) => console.error("MCP 2026-07-28 handler error:", error),
+  onerror: (error) =>
+    console.error(
+      "MCP 2026-07-28 handler error:",
+      `${error.name}: ${error.message.slice(0, 300)}`.replace(/\s+/g, " "),
+    ),
 });
 
 async function handleLegacyRequest(request: Request): Promise<Response> {
@@ -310,8 +316,8 @@ const SERVER_CARD_MEDIA_TYPE = "application/mcp-server-card+json";
 const MODERN_PROTOCOL_VERSION = "2026-07-28";
 
 // The revision that introduced Streamable HTTP. The SDK also negotiates the
-// two 2024 revisions, but their transport was HTTP+SSE, which this endpoint
-// does not serve, so the card does not offer them.
+// two 2024 revisions, which predate it: their clients open with HTTP+SSE,
+// which this endpoint does not serve, so the card does not offer them.
 const STREAMABLE_HTTP_SINCE = "2025-03-26";
 
 // MCP Server Card (SEP-2127): identity, endpoint and protocol versions. That is

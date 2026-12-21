@@ -189,7 +189,7 @@ test("a 2026-07-28 client completes a journey with no handshake", { timeout: 60_
     const invalid = await client.callTool({ name: "lotuswisdom", arguments: { tag: "examine" } });
     assert.equal(invalid.isError, true);
 
-    // The same contract as the 2025-era leg: every result is one JSON body.
+    // The same contract as the 2025-era leg: every reply here is one JSON body.
     assert.equal(exchanges.some(exchange => exchange.method === "initialize"), false);
     assert.ok(exchanges.length >= 9, `expected the whole session on the wire, saw ${exchanges.length}`);
     for (const exchange of exchanges) {
@@ -252,7 +252,8 @@ test("both protocol eras are served the same tools, prompts and resources", { ti
 test("a listen request ends at once and a browser may send the 2026-07-28 headers", { timeout: 30_000 }, async () => {
   // subscriptions/listen is the one reply the revision defines as a stream.
   // With no change notifications to offer, the server grants an empty
-  // subscription and ends it. fetch() would time out here if the Worker held it.
+  // subscription and ends it. If the Worker held the stream open, reading the
+  // body below would run into the request's 10-second abort.
   const listen = await modernRequest("subscriptions/listen", { notifications: { toolsListChanged: true } });
   assert.equal(listen.status, 200);
   assert.match(listen.headers.get("content-type"), /^text\/event-stream/);
