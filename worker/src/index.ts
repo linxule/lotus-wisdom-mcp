@@ -11,7 +11,6 @@ import registryEntry from "../../server.json";
 // Domain logic, tool/server metadata, and prompts are shared with the local
 // stdio server (index.ts) via src/shared/* — single source of truth, no drift.
 import {
-  getWisdomDomain,
   processThought,
   parsePreviousJourney,
   summarizeJourney,
@@ -40,9 +39,10 @@ import {
 } from "../../src/shared/tool-defs.js";
 import { registerLotusPrompts } from "../../src/shared/prompts.js";
 import {
-  parseClient,
-  requestIdentity,
-} from "../../src/shared/parse-client.js";
+  sessionEvent,
+  toolCallEvent,
+  type UsageEvent,
+} from "../../src/shared/usage-event.js";
 import { VERSION } from "../../src/shared/version.js";
 
 type Env = {
@@ -51,74 +51,32 @@ type Env = {
 
 // --- Analytics helpers ----------------------------------------------------
 
-function track(
-  env: Env,
-  data: { blobs: string[]; doubles?: number[]; indexes: string[] },
-) {
+function track(env: Env, event: UsageEvent) {
   try {
-    env.ANALYTICS?.writeDataPoint(data);
+    env.ANALYTICS?.writeDataPoint(event);
   } catch {}
 }
 
-// v4 unified schema — three event types, all indexed on client
-// blob1=event, blob2=tag, blob3=domain, blob4=raw_ua
-// blob5=protocol_version, blob6=client_info (appended later; empty in older rows)
-// double1=step_number, double2=total_steps, double3=next_needed (1=yes, 0=no)
+// Three event types, all indexed on client; src/shared/usage-event.ts builds
+// them and holds the schema.
 function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
-  const rawUA = request.headers.get("user-agent") ?? "";
-  const client = parseClient(rawUA);
-  const truncUA = rawUA.substring(0, 200);
+  const userAgent = request.headers.get("user-agent") ?? "";
   const headerVersion = request.headers.get("mcp-protocol-version");
 
   if (request.method === "GET") {
-    // Session event: GET attempt (now returns 405, still tracked).
-    track(env, {
-      blobs: ["session", "", "", truncUA, headerVersion ?? "", ""],
-      indexes: [client],
-    });
+    track(env, sessionEvent(userAgent, headerVersion));
     return;
   }
 
   if (request.method !== "POST") return; // skip DELETE etc.
 
-  const cloned = request.clone();
   ctx.waitUntil(
-    cloned
+    request
+      .clone()
       .json()
-      .then((body: any) => {
-        if (body?.method !== "tools/call" || !body?.params?.name) return;
-
-        const toolName = body.params.name;
-        const args = body.params.arguments ?? {};
-        const { protocolVersion, clientInfo } = requestIdentity(
-          body.params,
-          headerVersion,
-        );
-
-        if (toolName === LOTUS_TOOL_NAME) {
-          const tag = args.tag ?? "";
-          track(env, {
-            blobs: [
-              "step",
-              tag,
-              tag ? getWisdomDomain(tag) : "",
-              truncUA,
-              protocolVersion,
-              clientInfo,
-            ],
-            doubles: [
-              args.stepNumber ?? 0,
-              args.totalSteps ?? 0,
-              args.nextStepNeeded === false ? 0 : 1,
-            ],
-            indexes: [client],
-          });
-        } else if (toolName === SUMMARY_TOOL_NAME) {
-          track(env, {
-            blobs: ["summary", "", "", truncUA, protocolVersion, clientInfo],
-            indexes: [client],
-          });
-        }
+      .then((body) => {
+        const event = toolCallEvent(body, userAgent, headerVersion);
+        if (event) track(env, event);
       })
       .catch(() => {}),
   );
@@ -235,11 +193,18 @@ function createWisdomServer(): McpServer {
 //
 // createMcpHandler could serve the older clients itself, but its built-in leg
 // answers them over SSE, so it runs with `legacy: "reject"` and those requests
-// are routed around it. Both legs build a fresh server per request and reply
-// with a single JSON body; journey continuity is the client's, through
-// previousJourney.
+// are routed around it. Both legs build a fresh server per request and return
+// each result as a single JSON body; journey continuity is the client's,
+// through previousJourney. The one stream is the 2026 `subscriptions/listen`,
+// which the revision defines as SSE: with no change notifications to deliver,
+// the SDK acknowledges it and closes it at once.
 
-const modernHandler = createMcpHandler(createWisdomServer, { legacy: "reject" });
+// createMcpHandler never throws: it answers a failed or rejected request itself
+// and reports it only here.
+const modernHandler = createMcpHandler(createWisdomServer, {
+  legacy: "reject",
+  onerror: (error) => console.error("MCP 2026-07-28 handler error:", error),
+});
 
 async function handleLegacyRequest(request: Request): Promise<Response> {
   const server = createWisdomServer();
@@ -340,10 +305,14 @@ function renderLlmsTxt(origin: string): string {
 
 const SERVER_CARD_MEDIA_TYPE = "application/mcp-server-card+json";
 
-// The one revision the 2026 leg serves. The SDK exports the 2025-era list but
-// no constant for this one; worker/tests holds it to what server/discover
-// actually returns.
+// The one revision the 2026 leg serves. The SDK exports no constant for it;
+// worker/tests holds it to what server/discover actually returns.
 const MODERN_PROTOCOL_VERSION = "2026-07-28";
+
+// The revision that introduced Streamable HTTP. The SDK also negotiates the
+// two 2024 revisions, but their transport was HTTP+SSE, which this endpoint
+// does not serve, so the card does not offer them.
+const STREAMABLE_HTTP_SINCE = "2025-03-26";
 
 // MCP Server Card (SEP-2127): identity, endpoint and protocol versions. That is
 // what a client needs before it connects; tools, prompts and capabilities are
@@ -359,6 +328,8 @@ const SERVER_CARD = {
   title: registryEntry.title,
   websiteUrl: registryEntry.websiteUrl,
   repository: registryEntry.repository,
+  // The registry's icon, at this origin: the schema tells consumers to prefer
+  // an icon served from the server's own domain.
   icons: [
     { src: `${WEBSITE_URL}/icon.png`, mimeType: "image/png", sizes: ["512x512"] },
   ],
@@ -366,7 +337,9 @@ const SERVER_CARD = {
     ...remote,
     supportedProtocolVersions: [
       MODERN_PROTOCOL_VERSION,
-      ...SUPPORTED_PROTOCOL_VERSIONS,
+      ...SUPPORTED_PROTOCOL_VERSIONS.filter(
+        (version) => version >= STREAMABLE_HTTP_SINCE,
+      ),
     ],
   })),
 };
@@ -410,33 +383,39 @@ function matchesEtag(header: string | null, etag: string): boolean {
   });
 }
 
+const DISCOVERY_CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, HEAD, OPTIONS",
+  "access-control-allow-headers": "Content-Type, If-None-Match",
+  "access-control-expose-headers": "ETag",
+};
+
 async function readOnlyDiscovery(
   request: Request,
   body: string,
   contentType: string,
 ): Promise<Response> {
-  const etag = await etagFor(body);
-  const headers = {
-    "content-type": contentType,
-    "cache-control": `public, max-age=${PUBLIC_CACHE_TTL_SECONDS}`,
-    etag,
-    "access-control-allow-origin": "*",
-    "access-control-allow-methods": "GET, HEAD, OPTIONS",
-    "access-control-allow-headers": "Content-Type, If-None-Match",
-    "access-control-expose-headers": "ETag",
-  };
+  // Neither of these replies is the document, so neither carries its media
+  // type or validators.
   if (request.method === "OPTIONS")
-    return new Response(null, { status: 204, headers });
+    return new Response(null, { status: 204, headers: DISCOVERY_CORS_HEADERS });
   if (request.method !== "GET" && request.method !== "HEAD")
     return new Response("Method not allowed", {
       status: 405,
-      headers: { ...headers, Allow: "GET, HEAD, OPTIONS" },
+      headers: { ...DISCOVERY_CORS_HEADERS, Allow: "GET, HEAD, OPTIONS" },
     });
+
+  const etag = await etagFor(body);
+  const validators = {
+    "cache-control": `public, max-age=${PUBLIC_CACHE_TTL_SECONDS}`,
+    etag,
+    ...DISCOVERY_CORS_HEADERS,
+  };
   if (matchesEtag(request.headers.get("if-none-match"), etag))
-    return new Response(null, { status: 304, headers });
+    return new Response(null, { status: 304, headers: validators });
   return new Response(request.method === "HEAD" ? null : body, {
     status: 200,
-    headers,
+    headers: { "content-type": contentType, ...validators },
   });
 }
 

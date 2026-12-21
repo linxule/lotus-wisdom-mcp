@@ -48,7 +48,8 @@ try {
 
 const debug = process.env.LOTUS_DEBUG === "true";
 
-// Factory function — also used as the Smithery deployment entry point.
+// Factory function: serveStdio builds one server per connection from it. Also
+// the package's default export.
 export default function createServer() {
   const server = new McpServer(
     SERVER_INFO,
@@ -158,18 +159,25 @@ export default function createServer() {
   return server;
 }
 
-// STDIO mode (npx, local dev, Claude Code). serveStdio owns the transport and
-// settles the protocol era from the connection's opening message: a
-// `server/discover` request for 2026-07-28 clients, `initialize` for earlier
-// ones. Either way one createServer() instance serves the connection, so the
-// in-process journey above still accumulates across its tool calls.
+// STDIO mode (npx, local dev, Claude Code, Smithery). serveStdio owns the
+// transport and settles the protocol era from the connection's first message:
+// one carrying the 2026-07-28 `_meta` envelope (`server/discover` or any other
+// request), or `initialize` from an earlier client. Either way one
+// createServer() instance serves the connection, so the in-process journey
+// above still accumulates across its tool calls.
+//
+// serveStdio builds that instance when the first message arrives and answers a
+// failure on the wire, so nothing here throws: onerror is the only place a
+// broken server or a rejected request becomes visible.
 export async function startStdioServer() {
-  const handle = serveStdio(() => createServer());
+  const handle = serveStdio(() => createServer(), {
+    onerror: (error) => console.error("Lotus Wisdom MCP Server error:", error),
+  });
   console.error(`Lotus Wisdom MCP Server v${VERSION} running`);
   return handle;
 }
 
-// Only run stdio when executed directly (not when imported by Smithery CLI).
+// Only run stdio when executed directly, not when imported.
 const isDirectRun =
   process.argv[1] &&
   existsSync(process.argv[1]) &&

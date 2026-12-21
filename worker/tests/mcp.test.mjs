@@ -163,6 +163,11 @@ test("worker serves JSON MCP requests and reconstructs stateless journeys", { ti
   assert.equal(fresh.structuredContent.journeyLength, 0);
   const invalid = await rpc("tools/call", { name: "lotuswisdom", arguments: { tag: "examine" } });
   assert.equal(invalid.isError, true);
+  // The reply this leg exists for: Claude Desktop Connectors draw the journey
+  // UI from resources/read and cannot parse it as SSE. rpc() holds it to JSON.
+  const ui = await rpc("resources/read", { uri: UI_URI });
+  assert.equal(ui.contents[0].mimeType, "text/html;profile=mcp-app");
+  assert.match(ui.contents[0].text, /<html[\s>]/i);
   // A 2025-era reply carries none of the 2026-07-28 result fields.
   const listed = await rpc("tools/list");
   for (const field of ["resultType", "ttlMs", "cacheScope"]) assert.equal(field in listed, false, field);
@@ -184,7 +189,7 @@ test("a 2026-07-28 client completes a journey with no handshake", { timeout: 60_
     const invalid = await client.callTool({ name: "lotuswisdom", arguments: { tag: "examine" } });
     assert.equal(invalid.isError, true);
 
-    // The same contract as the 2025-era leg: every reply is one JSON body.
+    // The same contract as the 2025-era leg: every result is one JSON body.
     assert.equal(exchanges.some(exchange => exchange.method === "initialize"), false);
     assert.ok(exchanges.length >= 9, `expected the whole session on the wire, saw ${exchanges.length}`);
     for (const exchange of exchanges) {
@@ -226,11 +231,15 @@ test("both protocol eras are served the same tools, prompts and resources", { ti
     assert.deepEqual((await modern.client.listTools()).tools, (await legacy.client.listTools()).tools);
     assert.deepEqual((await modern.client.listPrompts()).prompts, (await legacy.client.listPrompts()).prompts);
     assert.deepEqual((await modern.client.listResources()).resources, (await legacy.client.listResources()).resources);
+    assert.deepEqual(
+      (await modern.client.readResource({ uri: UI_URI })).contents,
+      (await legacy.client.readResource({ uri: UI_URI })).contents,
+    );
     await runJourney(legacy.client);
     // Selected by HTTP status, not by a parsed body: an SSE reply has no JSON
     // to parse and must fail here rather than drop out of the loop.
     const answered = legacy.exchanges.filter(exchange => exchange.http === "POST" && exchange.status === 200);
-    assert.ok(answered.length >= 8, `expected the whole session on the wire, saw ${answered.length}`);
+    assert.ok(answered.length >= 9, `expected the whole session on the wire, saw ${answered.length}`);
     for (const exchange of answered) {
       assert.match(exchange.contentType, /^application\/json/, exchange.method);
     }
@@ -241,11 +250,19 @@ test("both protocol eras are served the same tools, prompts and resources", { ti
 });
 
 test("a listen request ends at once and a browser may send the 2026-07-28 headers", { timeout: 30_000 }, async () => {
-  // With no change notifications to offer, the stream has nothing to stay open
-  // for. fetch() would time out here if the Worker held it.
+  // subscriptions/listen is the one reply the revision defines as a stream.
+  // With no change notifications to offer, the server grants an empty
+  // subscription and ends it. fetch() would time out here if the Worker held it.
   const listen = await modernRequest("subscriptions/listen", { notifications: { toolsListChanged: true } });
   assert.equal(listen.status, 200);
-  await listen.text();
+  assert.match(listen.headers.get("content-type"), /^text\/event-stream/);
+  const frames = (await listen.text()).split("\n")
+    .filter(line => line.startsWith("data: "))
+    .map(line => JSON.parse(line.slice("data: ".length)));
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0].method, "notifications/subscriptions/acknowledged");
+  assert.deepEqual(frames[0].params.notifications, {});
+  assert.equal(frames[1].result.resultType, "complete");
 
   const preflight = await fetch(`${base}/mcp`, {
     method: "OPTIONS",
@@ -289,8 +306,12 @@ test("the server card matches the published schema and what the server does", { 
   const verdict = validate(card);
   assert.equal(verdict.valid, true, verdict.errorMessage);
   assert.equal(validate({ ...card, $schema: "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json" }).valid, false);
-  // The card describes how to reach the server, not what it offers.
-  for (const field of ["tools", "prompts", "resources", "capabilities"]) assert.equal(field in card, false, field);
+  // The card describes how to reach the server, not what it offers. The schema
+  // allows members it does not name, so the exact set is held here: nothing
+  // else from server.json, and no tools, prompts or capabilities.
+  assert.deepEqual(Object.keys(card).sort(), [
+    "$schema", "description", "icons", "name", "remotes", "repository", "title", "version", "websiteUrl",
+  ]);
 
   // Identity is the MCP Registry entry's.
   const registry = JSON.parse(await readFile(new URL("../../server.json", import.meta.url), "utf8"));
@@ -302,12 +323,14 @@ test("the server card matches the published schema and what the server does", { 
   assert.equal(remote.type, "streamable-http");
   assert.equal(remote.url, registry.remotes[0].url);
 
-  // Every listed revision is one the endpoint really serves: the first by
-  // server/discover, the rest by negotiating exactly that version.
+  // The revisions offered are the ones whose transport is Streamable HTTP. The
+  // SDK would negotiate 2024-11-05 too, but a client of that revision opens
+  // with a GET for an event stream, and this endpoint answers that with 405.
   const discover = (await (await modernRequest("server/discover")).json()).result;
   const [newest, ...earlier] = remote.supportedProtocolVersions;
   assert.deepEqual([newest], discover.supportedVersions);
-  assert.ok(earlier.length >= 3);
+  assert.deepEqual(earlier, ["2025-11-25", "2025-06-18", "2025-03-26"]);
+  // Each is really served: negotiated exactly, then used for a request.
   for (const protocolVersion of earlier) {
     const handshake = await (await fetch(`${base}/mcp`, {
       method: "POST",
@@ -319,10 +342,21 @@ test("the server card matches the published schema and what the server does", { 
     })).json();
     assert.equal(handshake.result.protocolVersion, protocolVersion);
     assert.equal(handshake.result.serverInfo.version, card.version);
+    const listed = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { ...JSON_ACCEPT, "MCP-Protocol-Version": protocolVersion },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    });
+    assert.equal(listed.status, 200, protocolVersion);
+    assert.match(listed.headers.get("content-type"), /^application\/json/, protocolVersion);
+    assert.equal((await listed.json()).result.tools.length, 2, protocolVersion);
   }
   const identity = discover._meta["io.modelcontextprotocol/serverInfo"];
   assert.equal(identity.version, card.version);
   assert.equal(identity.title, card.title);
+  // The card must use the registry's reverse-DNS name; the running server goes
+  // by its last segment.
+  assert.equal(card.name.split("/").at(-1), identity.name);
 });
 
 test("discovery starts at the AI Catalog and supports revalidation", { timeout: 30_000 }, async () => {
@@ -356,7 +390,7 @@ test("discovery starts at the AI Catalog and supports revalidation", { timeout: 
   assert.match(card.headers.get("access-control-expose-headers"), /ETag/);
   const etag = card.headers.get("etag");
   assert.match(etag, /^"[0-9a-f]{32}"$/);
-  for (const validator of [etag, `W/${etag}`, `"stale", ${etag}`]) {
+  for (const validator of [etag, `W/${etag}`, `"stale", ${etag}`, "*"]) {
     const unchanged = await fetch(`${base}${cardUrl.pathname}`, { headers: { "If-None-Match": validator } });
     assert.equal(unchanged.status, 304, validator);
     assert.equal(await unchanged.text(), "");
@@ -364,6 +398,36 @@ test("discovery starts at the AI Catalog and supports revalidation", { timeout: 
   assert.equal((await fetch(`${base}${cardUrl.pathname}`, { headers: { "If-None-Match": '"stale"' } })).status, 200);
   const head = await fetch(`${base}${cardUrl.pathname}`, { method: "HEAD" });
   assert.equal(head.status, 200);
+  assert.equal(head.headers.get("etag"), etag);
   assert.equal(await head.text(), "");
-  assert.equal((await fetch(`${base}${cardUrl.pathname}`, { method: "POST" })).status, 405);
+  const headUnchanged = await fetch(`${base}${cardUrl.pathname}`, { method: "HEAD", headers: { "If-None-Match": etag } });
+  assert.equal(headUnchanged.status, 304);
+
+  // Every discovery document revalidates, and a 304 repeats the validators a
+  // cache needs to refresh the copy it holds.
+  for (const path of [
+    "/mcp/server-card", "/.well-known/mcp/server-card.json", "/.well-known/ai-catalog.json", "/llms.txt", "/robots.txt",
+  ]) {
+    const first = await fetch(`${base}${path}`);
+    const tag = first.headers.get("etag");
+    assert.match(tag, /^"[0-9a-f]{32}"$/, path);
+    await first.arrayBuffer();
+    const unchanged = await fetch(`${base}${path}`, { headers: { "If-None-Match": tag } });
+    assert.equal(unchanged.status, 304, path);
+    assert.equal(unchanged.headers.get("etag"), tag, path);
+    assert.equal(unchanged.headers.get("cache-control"), "public, max-age=3600", path);
+    assert.equal(unchanged.headers.get("access-control-allow-origin"), "*", path);
+  }
+
+  // Replies that are not the document do not borrow its media type or ETag.
+  const refused = await fetch(`${base}${cardUrl.pathname}`, { method: "POST" });
+  assert.equal(refused.status, 405);
+  assert.equal(refused.headers.get("allow"), "GET, HEAD, OPTIONS");
+  assert.match(refused.headers.get("content-type"), /^text\/plain/);
+  assert.equal(refused.headers.get("etag"), null);
+  const preflight = await fetch(`${base}${cardUrl.pathname}`, { method: "OPTIONS" });
+  assert.equal(preflight.status, 204);
+  assert.match(preflight.headers.get("access-control-allow-methods"), /GET/);
+  assert.match(preflight.headers.get("access-control-allow-headers"), /If-None-Match/);
+  assert.equal(preflight.headers.get("content-type"), null);
 });

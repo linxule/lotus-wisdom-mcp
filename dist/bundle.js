@@ -36941,7 +36941,9 @@ function createServer() {
   return server;
 }
 async function startStdioServer() {
-  const handle = serveStdio(() => createServer());
+  const handle = serveStdio(() => createServer(), {
+    onerror: (error62) => console.error("Lotus Wisdom MCP Server error:", error62)
+  });
   console.error(`Lotus Wisdom MCP Server v${VERSION2} running`);
   return handle;
 }

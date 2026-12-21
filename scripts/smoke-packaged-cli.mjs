@@ -71,8 +71,8 @@ try {
     content.mimeType === "text/html;profile=mcp-app" && /<html[\s>]/i.test(content.text ?? "")),
   "Packaged journey HTML must be served by the installed CLI");
 
-  // The same installed package answers a 2026-07-28 client, which opens with
-  // server/discover instead of the initialize handshake.
+  // The same installed package answers a 2026-07-28 client, which sends no
+  // initialize handshake.
   const modern = new Client(
     { name: "packaged-cli-smoke", version: "1.0.0" },
     { versionNegotiation: { mode: { pin: "2026-07-28" } } },
