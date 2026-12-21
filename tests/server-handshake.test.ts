@@ -22,9 +22,12 @@ describe("MCP handshake (in-memory)", () => {
   it("advertises serverInfo, instructions, and tool+prompt capabilities", async () => {
     const client = await connect();
     expect(client.getServerVersion()?.name).toBe("lotus-wisdom");
-    const caps = client.getServerCapabilities();
-    expect(caps?.tools).toBeDefined();
-    expect(caps?.prompts).toBeDefined();
+    // Run from source there is no built journey HTML, so no resource or UI
+    // extension is advertised. The lists never change, and say so.
+    expect(client.getServerCapabilities()).toEqual({
+      tools: { listChanged: false },
+      prompts: { listChanged: false },
+    });
     expect(client.getInstructions() ?? "").toContain("lotuswisdom");
   });
 

@@ -1,8 +1,12 @@
 import {
   McpServer,
+  SUPPORTED_PROTOCOL_VERSIONS,
   WebStandardStreamableHTTPServerTransport,
+  createMcpHandler,
+  isLegacyRequest,
 } from "@modelcontextprotocol/server";
 import journeyHtml from "../../app/dist/mcp-app.html";
+import registryEntry from "../../server.json";
 
 // Domain logic, tool/server metadata, and prompts are shared with the local
 // stdio server (index.ts) via src/shared/* — single source of truth, no drift.
@@ -15,7 +19,9 @@ import {
 } from "../../src/shared/wisdom.js";
 import {
   SERVER_INFO,
-  SERVER_INSTRUCTIONS,
+  serverOptions,
+  PUBLIC_CACHE_TTL_SECONDS,
+  WEBSITE_URL,
   RESOURCE_URI,
   EXT_APPS_MIME,
   LOTUS_TOOL_META,
@@ -33,7 +39,10 @@ import {
   ICON_URL,
 } from "../../src/shared/tool-defs.js";
 import { registerLotusPrompts } from "../../src/shared/prompts.js";
-import { parseClient } from "../../src/shared/parse-client.js";
+import {
+  parseClient,
+  requestIdentity,
+} from "../../src/shared/parse-client.js";
 import { VERSION } from "../../src/shared/version.js";
 
 type Env = {
@@ -53,16 +62,18 @@ function track(
 
 // v4 unified schema — three event types, all indexed on client
 // blob1=event, blob2=tag, blob3=domain, blob4=raw_ua
+// blob5=protocol_version, blob6=client_info (appended in 0.11.0; empty before)
 // double1=step_number, double2=total_steps, double3=next_needed (1=yes, 0=no)
 function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
   const rawUA = request.headers.get("user-agent") ?? "";
   const client = parseClient(rawUA);
   const truncUA = rawUA.substring(0, 200);
+  const headerVersion = request.headers.get("mcp-protocol-version");
 
   if (request.method === "GET") {
     // Session event: GET attempt (now returns 405, still tracked).
     track(env, {
-      blobs: ["session", "", "", truncUA],
+      blobs: ["session", "", "", truncUA, headerVersion ?? "", ""],
       indexes: [client],
     });
     return;
@@ -79,11 +90,22 @@ function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
 
         const toolName = body.params.name;
         const args = body.params.arguments ?? {};
+        const { protocolVersion, clientInfo } = requestIdentity(
+          body.params,
+          headerVersion,
+        );
 
         if (toolName === LOTUS_TOOL_NAME) {
           const tag = args.tag ?? "";
           track(env, {
-            blobs: ["step", tag, tag ? getWisdomDomain(tag) : "", truncUA],
+            blobs: [
+              "step",
+              tag,
+              tag ? getWisdomDomain(tag) : "",
+              truncUA,
+              protocolVersion,
+              clientInfo,
+            ],
             doubles: [
               args.stepNumber ?? 0,
               args.totalSteps ?? 0,
@@ -93,7 +115,7 @@ function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
           });
         } else if (toolName === SUMMARY_TOOL_NAME) {
           track(env, {
-            blobs: ["summary", "", "", truncUA],
+            blobs: ["summary", "", "", truncUA, protocolVersion, clientInfo],
             indexes: [client],
           });
         }
@@ -108,14 +130,7 @@ function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
 // =============================================================================
 
 function createWisdomServer(): McpServer {
-  const server = new McpServer(SERVER_INFO, {
-    instructions: SERVER_INSTRUCTIONS,
-  });
-
-  // Advertise ext-apps UI support.
-  server.server.registerCapabilities({
-    extensions: { "io.modelcontextprotocol/ui": {} },
-  } as any);
+  const server = new McpServer(SERVER_INFO, serverOptions({ ui: true }));
 
   // Ext-apps UI resource.
   server.registerResource(
@@ -206,21 +221,42 @@ function createWisdomServer(): McpServer {
 }
 
 // =============================================================================
-// MCP request handler — stateless JSON-only Streamable HTTP on SDK v2
+// MCP request handler — stateless Streamable HTTP for both protocol eras
 // =============================================================================
 
-// Until the SDK v2 port this route ran on agents' createLegacyMcpHandler (an
-// SDK v1 transport with enableJsonResponse). Its v2 replacement in agents
-// answers 2025-era clients over SSE only, and Claude Desktop Connectors need
-// JSON to render the ext-apps UI from resources/read. So the same wiring is
-// kept on the v2 transport: a fresh transport per request, JSON responses,
-// and the old wrapper's CORS headers (preflight answered here, `*` origin,
-// OPTIONS added to a 405's Allow, DELETE acknowledged since no session exists).
+// The endpoint speaks two wire dialects from the one server factory above:
+//
+//   - 2026-07-28: no handshake. Each request carries its protocol version and
+//     client identity in `_meta`, and `server/discover` advertises what the
+//     server supports. Served by the SDK's createMcpHandler.
+//   - 2025-11-25 and earlier: the `initialize` handshake. Served by a
+//     per-request transport with enableJsonResponse, because Claude Desktop
+//     Connectors need JSON to render the ext-apps UI from resources/read.
+//
+// createMcpHandler could serve the older clients itself, but its built-in leg
+// answers them over SSE, so it runs with `legacy: "reject"` and those requests
+// are routed around it. Both legs build a fresh server per request and reply
+// with a single JSON body; journey continuity is the client's, through
+// previousJourney.
+
+const modernHandler = createMcpHandler(createWisdomServer, { legacy: "reject" });
+
+async function handleLegacyRequest(request: Request): Promise<Response> {
+  const server = createWisdomServer();
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await server.connect(transport);
+  return transport.handleRequest(request);
+}
 
 const MCP_CORS_PREFLIGHT_HEADERS = {
   "Access-Control-Allow-Origin": "*",
+  // Mcp-Method and Mcp-Name are required on 2026-07-28 requests; a browser
+  // client's preflight fails without them and it falls back to the older era.
   "Access-Control-Allow-Headers":
-    "Content-Type, Accept, Authorization, mcp-session-id, MCP-Protocol-Version",
+    "Content-Type, Accept, Authorization, mcp-session-id, MCP-Protocol-Version, Mcp-Method, Mcp-Name",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Max-Age": "86400",
 };
@@ -242,15 +278,15 @@ function withCors(response: Response): Response {
 async function handleMcpRequest(request: Request): Promise<Response> {
   if (request.method === "OPTIONS")
     return new Response(null, { headers: MCP_CORS_PREFLIGHT_HEADERS });
+  // Ending a session is a 2025-era operation; there is none to end here.
   if (request.method === "DELETE") return withCors(new Response(null));
-  const server = createWisdomServer();
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-    enableJsonResponse: true,
-  });
-  await server.connect(transport);
   try {
-    return withCors(await transport.handleRequest(request));
+    // isLegacyRequest is createMcpHandler's own routing step exported as a
+    // predicate, so the two legs cannot disagree about a request's era.
+    const response = (await isLegacyRequest(request))
+      ? await handleLegacyRequest(request)
+      : await modernHandler.fetch(request);
+    return withCors(response);
   } catch (error) {
     console.error("MCP handler error:", error);
     return withCors(
@@ -284,7 +320,8 @@ function renderLlmsTxt(origin: string): string {
 > Contemplative reasoning MCP server grounded in the Lotus Sutra wisdom framework, with an interactive ext-apps journey visualization.
 
 - Endpoint (Streamable HTTP, stateless, no sign-in): ${origin}/mcp
-- Server Card (SEP-2127): ${origin}/.well-known/mcp/server-card.json
+- Server Card (SEP-2127): ${origin}/mcp/server-card
+- AI Catalog: ${origin}/.well-known/ai-catalog.json
 - npm (stdio): npx -y lotus-wisdom-mcp
 - Source: https://github.com/linxule/lotus-wisdom-mcp
 
@@ -301,56 +338,105 @@ function renderLlmsTxt(origin: string): string {
 `;
 }
 
-function renderServerCard(origin: string) {
-  return {
-    $schema: "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-    name: "io.github.linxule/lotus-wisdom",
-    title: "Lotus Wisdom",
-    description:
-      "Contemplative reasoning MCP server grounded in the Lotus Sutra wisdom framework, with an interactive journey visualization.",
-    version: VERSION,
-    websiteUrl: origin,
-    icons: [{ src: `${origin}/icon.png`, mimeType: "image/png", sizes: ["512x512"] }],
-    remotes: [
-      {
-        type: "streamable-http",
-        url: `${origin}/mcp`,
-        supportedProtocolVersions: ["2025-11-25", "2025-06-18", "2025-03-26"],
-      },
+const SERVER_CARD_MEDIA_TYPE = "application/mcp-server-card+json";
+
+// The one revision the 2026 leg serves. The SDK exports the 2025-era list but
+// no constant for this one; worker/tests holds it to what server/discover
+// actually returns.
+const MODERN_PROTOCOL_VERSION = "2026-07-28";
+
+// MCP Server Card (SEP-2127): identity, endpoint and protocol versions. That is
+// what a client needs before it connects; tools, prompts and capabilities are
+// left out on purpose, because the spec has clients learn those at runtime.
+// Identity is read from server.json so the card and the MCP Registry entry
+// cannot describe two different servers.
+const SERVER_CARD = {
+  $schema:
+    "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  name: registryEntry.name,
+  version: VERSION,
+  description: registryEntry.description,
+  title: registryEntry.title,
+  websiteUrl: registryEntry.websiteUrl,
+  repository: registryEntry.repository,
+  icons: [
+    { src: `${WEBSITE_URL}/icon.png`, mimeType: "image/png", sizes: ["512x512"] },
+  ],
+  remotes: registryEntry.remotes.map((remote) => ({
+    ...remote,
+    supportedProtocolVersions: [
+      MODERN_PROTOCOL_VERSION,
+      ...SUPPORTED_PROTOCOL_VERSIONS,
     ],
-    authentication: { required: false },
-    capabilities: {
-      tools: {},
-      prompts: {},
-      resources: {},
-      extensions: { "io.modelcontextprotocol/ui": {} },
+  })),
+};
+
+// The spec reserves `<streamable-http-url>/server-card` as the card's home.
+const SERVER_CARD_URL = `${SERVER_CARD.remotes[0].url}/server-card`;
+
+// AI Catalog (v0.9, the release candidate for 1.0): the site-wide index at
+// /.well-known/ai-catalog.json that tells a client where the card is.
+const AI_CATALOG = {
+  specVersion: "0.9",
+  entries: [
+    {
+      identifier: "urn:air:linxule.com:lotus-wisdom:mcp",
+      type: SERVER_CARD_MEDIA_TYPE,
+      url: SERVER_CARD_URL,
     },
-    serverInfo: {
-      ...SERVER_INFO,
-      websiteUrl: origin,
-    },
-    tools: [LOTUS_TOOL_NAME, SUMMARY_TOOL_NAME],
-    prompts: ["contemplate", "deep-inquiry"],
-  };
+  ],
+};
+
+const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
+
+async function etagFor(body: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(body),
+  );
+  const hex = [...new Uint8Array(digest).slice(0, 16)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return `"${hex}"`;
 }
 
-function readOnlyDiscovery(
+// If-None-Match is a list; a cache in front of the Worker may have weakened
+// the tag (W/"...") when it compressed the body.
+function matchesEtag(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  return header.split(",").some((candidate) => {
+    const value = candidate.trim();
+    return value === "*" || value.replace(/^W\//, "") === etag;
+  });
+}
+
+async function readOnlyDiscovery(
   request: Request,
   body: string,
   contentType: string,
-): Response {
+): Promise<Response> {
+  const etag = await etagFor(body);
   const headers = {
     "content-type": contentType,
-    "cache-control": "public, max-age=3600",
+    "cache-control": `public, max-age=${PUBLIC_CACHE_TTL_SECONDS}`,
+    etag,
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET, HEAD, OPTIONS",
+    "access-control-allow-headers": "Content-Type, If-None-Match",
+    "access-control-expose-headers": "ETag",
   };
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
-  if (request.method === "HEAD") return new Response(null, { status: 200, headers });
-  if (request.method === "GET") return new Response(body, { status: 200, headers });
-  return new Response("Method not allowed", {
-    status: 405,
-    headers: { ...headers, Allow: "GET, HEAD, OPTIONS" },
+  if (request.method === "OPTIONS")
+    return new Response(null, { status: 204, headers });
+  if (request.method !== "GET" && request.method !== "HEAD")
+    return new Response("Method not allowed", {
+      status: 405,
+      headers: { ...headers, Allow: "GET, HEAD, OPTIONS" },
+    });
+  if (matchesEtag(request.headers.get("if-none-match"), etag))
+    return new Response(null, { status: 304, headers });
+  return new Response(request.method === "HEAD" ? null : body, {
+    status: 200,
+    headers,
   });
 }
 
@@ -359,13 +445,22 @@ export default {
     const url = new URL(request.url);
 
     if (
-      url.pathname === "/.well-known/mcp/server-card.json" ||
-      url.pathname === "/mcp/server-card"
+      url.pathname === "/mcp/server-card" ||
+      // Where 0.10 served the card, before the spec settled on a location.
+      url.pathname === "/.well-known/mcp/server-card.json"
     ) {
       return readOnlyDiscovery(
         request,
-        JSON.stringify(renderServerCard(url.origin), null, 2) + "\n",
-        "application/mcp-server-card+json; charset=utf-8",
+        json(SERVER_CARD),
+        `${SERVER_CARD_MEDIA_TYPE}; charset=utf-8`,
+      );
+    }
+
+    if (url.pathname === "/.well-known/ai-catalog.json") {
+      return readOnlyDiscovery(
+        request,
+        json(AI_CATALOG),
+        "application/ai-catalog+json; charset=utf-8",
       );
     }
 
@@ -440,6 +535,7 @@ export default {
 <meta charset="utf-8">
 <title>Lotus Wisdom MCP</title>
 <link rel="icon" type="image/png" href="/icon.png">
+<link rel="ai-catalog" type="application/ai-catalog+json" href="/.well-known/ai-catalog.json">
 </head><body style="font-family:system-ui;max-width:520px;margin:40px auto;color:#333">
 <h1>Lotus Wisdom MCP Server v${VERSION}</h1>
 <p>Contemplative reasoning with the Lotus Sutra wisdom framework.</p>
@@ -454,7 +550,7 @@ export default {
         {
           headers: {
             "content-type": "text/html; charset=utf-8",
-            Link: '</llms.txt>; rel="llms-txt", </.well-known/mcp/server-card.json>; rel="service-desc"',
+            Link: '</llms.txt>; rel="llms-txt", </.well-known/ai-catalog.json>; rel="ai-catalog", </mcp/server-card>; rel="service-desc"',
           },
         },
       );

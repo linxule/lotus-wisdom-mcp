@@ -24,3 +24,34 @@ export function parseClient(ua: string): string {
   if (lower === "node") return "node";
   return "unknown";
 }
+
+const PROTOCOL_VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
+const CLIENT_INFO_KEY = "io.modelcontextprotocol/clientInfo";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+// What a request says about its sender, for analytics. A 2026-07-28 request
+// states its protocol revision and names its client in `params._meta` on every
+// call. Earlier clients name the revision in the MCP-Protocol-Version header
+// (some omit it) and identify themselves only in `initialize`, which a
+// stateless server cannot join to later tool calls, so clientInfo is empty for
+// them. The values come from the caller and are stored as given, capped.
+export function requestIdentity(
+  params: unknown,
+  headerVersion?: string | null,
+): { protocolVersion: string; clientInfo: string } {
+  const meta = isRecord(params) && isRecord(params._meta) ? params._meta : {};
+  const claimed = meta[PROTOCOL_VERSION_KEY];
+  const info = meta[CLIENT_INFO_KEY];
+  const name = isRecord(info) && typeof info.name === "string" ? info.name : "";
+  const version =
+    isRecord(info) && typeof info.version === "string" ? info.version : "";
+  return {
+    protocolVersion: (typeof claimed === "string"
+      ? claimed
+      : (headerVersion ?? "")
+    ).substring(0, 32),
+    clientInfo: (name ? `${name}/${version}` : "").substring(0, 100),
+  };
+}

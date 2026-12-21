@@ -35,11 +35,12 @@ try {
 
   // Invoke npm's actual executable link from outside the checkout. Running
   // `node cli.js` directly would miss the argv[1] bug shipped in 0.8.4.
-  await client.connect(new StdioClientTransport({
+  const launch = () => new StdioClientTransport({
     command: join(installDir, "node_modules", ".bin", "lotus-wisdom"),
     cwd: installDir,
     stderr: "inherit",
-  }), requestOptions);
+  });
+  await client.connect(launch(), requestOptions);
   assert.equal(client.getServerVersion()?.name, "lotus-wisdom");
   assert.equal(client.getServerVersion()?.version, manifest.version);
   const { tools } = await client.listTools({}, requestOptions);
@@ -69,6 +70,26 @@ try {
   assert.ok(resource.contents.some(content =>
     content.mimeType === "text/html;profile=mcp-app" && /<html[\s>]/i.test(content.text ?? "")),
   "Packaged journey HTML must be served by the installed CLI");
+
+  // The same installed package answers a 2026-07-28 client, which opens with
+  // server/discover instead of the initialize handshake.
+  const modern = new Client(
+    { name: "packaged-cli-smoke", version: "1.0.0" },
+    { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+  );
+  try {
+    await modern.connect(launch(), requestOptions);
+    assert.equal(modern.getProtocolEra(), "modern");
+    assert.equal(modern.getServerVersion()?.version, manifest.version);
+    const listed = await modern.listTools({}, requestOptions);
+    assert.deepEqual(listed.tools.map(tool => tool.name).sort(), ["lotuswisdom", "lotuswisdom_summary"]);
+    const started = await modern.callTool({
+      name: "lotuswisdom", arguments: { tag: "begin", content: "Modern inquiry" },
+    }, requestOptions);
+    assert.equal(started.structuredContent?.journey, "begin");
+  } finally {
+    await modern.close();
+  }
   console.log(`Packaged CLI smoke passed: ${manifest.name}@${manifest.version}`);
 } finally {
   try {

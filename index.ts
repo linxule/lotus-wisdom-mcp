@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { McpServer } from "@modelcontextprotocol/server";
-import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { existsSync, readFileSync, realpathSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
@@ -15,7 +15,7 @@ import {
 } from "./src/shared/wisdom.js";
 import {
   SERVER_INFO,
-  SERVER_INSTRUCTIONS,
+  serverOptions,
   RESOURCE_URI,
   EXT_APPS_MIME,
   LOTUS_TOOL_META,
@@ -50,9 +50,10 @@ const debug = process.env.LOTUS_DEBUG === "true";
 
 // Factory function — also used as the Smithery deployment entry point.
 export default function createServer() {
-  const server = new McpServer(SERVER_INFO, {
-    instructions: SERVER_INSTRUCTIONS,
-  });
+  const server = new McpServer(
+    SERVER_INFO,
+    serverOptions({ ui: Boolean(journeyHtml) }),
+  );
 
   // The stdio transport hosts a single contemplative session, so the journey
   // is accumulated in-process across tool calls.
@@ -60,10 +61,6 @@ export default function createServer() {
 
   // Ext-apps UI resource — registered only when the built HTML is available.
   if (journeyHtml) {
-    server.server.registerCapabilities({
-      extensions: { "io.modelcontextprotocol/ui": {} },
-    } as any);
-
     server.registerResource(
       RESOURCE_URI,
       RESOURCE_URI,
@@ -161,12 +158,15 @@ export default function createServer() {
   return server;
 }
 
-// STDIO mode (npx, local dev, Claude Code)
+// STDIO mode (npx, local dev, Claude Code). serveStdio owns the transport and
+// settles the protocol era from the connection's opening message: a
+// `server/discover` request for 2026-07-28 clients, `initialize` for earlier
+// ones. Either way one createServer() instance serves the connection, so the
+// in-process journey above still accumulates across its tool calls.
 export async function startStdioServer() {
-  const server = createServer();
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  const handle = serveStdio(() => createServer());
   console.error(`Lotus Wisdom MCP Server v${VERSION} running`);
+  return handle;
 }
 
 // Only run stdio when executed directly (not when imported by Smithery CLI).
