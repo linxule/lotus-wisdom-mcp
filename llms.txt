@@ -53,6 +53,8 @@ Two prompts scaffold a guided session:
 - **Local (stdio)**: the npm package `lotus-wisdom-mcp`, run via `npx`. In-memory journey state per process.
 - **Remote (Streamable HTTP)**: a hosted, stateless Worker at `https://lotus-wisdom.linxule.com/mcp`. No API key. Continuity is client-driven via `previousJourney`.
 
+Both transports serve MCP `2026-07-28` and the 2025-era protocol revisions. The Worker's discovery entry point is `https://lotus-wisdom.linxule.com/.well-known/ai-catalog.json`.
+
 ## Installation
 
 Local stdio config (Claude Desktop, Cursor, Windsurf, etc.):

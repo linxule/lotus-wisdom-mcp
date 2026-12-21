@@ -392,6 +392,8 @@ ChatGPT only supports remote MCP servers over HTTPS. Use [Smithery](https://smit
 
 A public instance is available at `https://lotus-wisdom.linxule.com/mcp`. No API key needed.
 
+It serves MCP `2026-07-28` and the 2025-era protocol revisions from that one URL, as does the npm package over stdio, so current and older clients connect the same way. Clients that discover servers on their own can start from `https://lotus-wisdom.linxule.com/.well-known/ai-catalog.json`, which points to the server card at `/mcp/server-card`.
+
 For clients supporting Streamable HTTP, connect directly to the URL. For stdio-only clients, use `mcp-remote`:
 
 ```json

@@ -62,7 +62,7 @@ function track(
 
 // v4 unified schema — three event types, all indexed on client
 // blob1=event, blob2=tag, blob3=domain, blob4=raw_ua
-// blob5=protocol_version, blob6=client_info (appended in 0.11.0; empty before)
+// blob5=protocol_version, blob6=client_info (appended later; empty in older rows)
 // double1=step_number, double2=total_steps, double3=next_needed (1=yes, 0=no)
 function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
   const rawUA = request.headers.get("user-agent") ?? "";

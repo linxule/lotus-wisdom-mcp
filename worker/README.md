@@ -1,6 +1,6 @@
 # Lotus Wisdom - Cloudflare Worker
 
-Remote MCP server deployment of Lotus Wisdom on Cloudflare Workers — a fully stateless Streamable HTTP endpoint (no Durable Objects, no SSE).
+Remote MCP server deployment of Lotus Wisdom on Cloudflare Workers — a fully stateless Streamable HTTP endpoint (no Durable Objects, no SSE). It serves MCP `2026-07-28` and the 2025-era revisions from the same URL.
 
 ## Deploy
 
@@ -51,24 +51,38 @@ Validate dependency updates locally (build the app from the repo root first):
 bun install --frozen-lockfile
 bun run typecheck
 bun run build # Bundle only; does not deploy
-bun run test  # Local HTTP protocol regression
+bun run test  # Both protocol eras and the discovery documents, against a local Worker
 bun audit
 ```
 
 The worker depends only on `@modelcontextprotocol/server` (SDK v2) for MCP; it
-no longer uses the `agents` SDK or the v1 `@modelcontextprotocol/sdk`.
+no longer uses the `agents` SDK or the v1 `@modelcontextprotocol/sdk`. The
+tests also use `@modelcontextprotocol/client`, so that a real client drives
+each protocol era.
 
 Cloudflare CLI builds the Worker with the project-local Wrangler bundler.
 
 ## Architecture
 
-- **Stateless per request**: every POST `/mcp` creates a fresh SDK v2 `McpServer` and `WebStandardStreamableHTTPServerTransport` (`sessionIdGenerator: undefined`, `enableJsonResponse: true`) — no session state is held on the server. JSON replies are required: Claude Desktop Connectors do not parse SSE replies to `resources/read`, which the ext-apps UI needs. A small wrapper keeps the previous CORS headers, answers `OPTIONS` preflights, and acknowledges `DELETE`.
+- **Stateless per request**: every POST `/mcp` builds a fresh SDK v2 `McpServer` from one factory — no session state is held on the server
+- **Two protocol eras, one endpoint**:
+  - `2026-07-28` has no handshake. Each request carries its protocol version and client identity in `_meta`, and `server/discover` reports what the server supports. The SDK's `createMcpHandler` serves these requests
+  - `2025-11-25` and earlier open with `initialize`. A per-request `WebStandardStreamableHTTPServerTransport` (`sessionIdGenerator: undefined`, `enableJsonResponse: true`) serves these requests
+  - `isLegacyRequest`, the SDK's own routing step, decides which leg a request goes to. `createMcpHandler` could serve the older clients itself, but it answers them over SSE, and Claude Desktop Connectors do not parse SSE replies to `resources/read`, which the ext-apps UI needs
+- **JSON replies in both eras**: every reply is a single JSON body. A small wrapper keeps the CORS headers, answers `OPTIONS` preflights (allowing the `Mcp-Method` and `Mcp-Name` headers that `2026-07-28` requires), and acknowledges `DELETE`
+- **No change notifications**: the tool, prompt and resource lists are fixed per version, so the server advertises `listChanged: false`. Left at the SDK default, a `2026-07-28` client would hold a `subscriptions/listen` stream open for nothing
+- **Cache hints**: `2026-07-28` list results, `resources/read` and `server/discover` are marked `cacheScope: "public"` with a one-hour `ttlMs`. They are the same for every caller and change only on deploy
 - **Client-driven continuity**: journey continuity is carried by the optional `previousJourney` tool parameter rather than server-side sessions
 - **Shared logic**: tools, schemas, prompts, and domain logic are imported from `../../src/shared/*` — identical to the local stdio server, no drift
 - **`GET /mcp` returns 405**: the server emits no server-initiated notifications, so there is no SSE stream to open
-- **Branding in the handshake**: the initialize response advertises the server icon and `websiteUrl` (from `SERVER_INFO`)
+- **Branding**: the `initialize` response and every `2026-07-28` result carry the server icon and `websiteUrl` (from `SERVER_INFO`)
 - **`/icon.png`** (also `/favicon.png`, `/favicon.ico`): serves the lotus logo as same-origin, edge-cached PNG bytes (falling back to a redirect only if the upstream asset is unavailable), so clients and favicon crawlers get a real image at a stable URL
-- **`/`**: a small HTML landing page with connect instructions and a `<link rel="icon">`
+- **Discovery** ([SEP-2127](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2127)):
+  - `/.well-known/ai-catalog.json` is an [AI Catalog](https://github.com/Agent-Card/ai-catalog) (v0.9) with one entry, which points to the server card
+  - `/mcp/server-card` is the MCP Server Card: identity, endpoint and supported protocol versions. It takes its identity from `server.json`, so it matches the MCP Registry entry. It lists no tools, prompts or capabilities; clients learn those from the live server
+  - `/.well-known/mcp/server-card.json` serves the same card, for links made before the spec settled on a location
+  - These documents, `/llms.txt` and `/robots.txt` send an `ETag` and answer `If-None-Match` with `304`
+- **`/`**: a small HTML landing page with connect instructions, a `<link rel="icon">` and a `rel="ai-catalog"` link
 - Public endpoint intended for remote MCP registries and clients
 
 ## Analytics

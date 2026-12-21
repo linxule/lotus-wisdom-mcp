@@ -23,6 +23,8 @@ Unified schema with three event types, all indexed on client name.
 | blob2 | tag | _(empty)_ | `"examine"` | _(empty)_ |
 | blob3 | domain | _(empty)_ | `"meta_cognitive"` | _(empty)_ |
 | blob4 | raw_ua | `"Claude-User"` | `"Claude-User"` | `"Claude-User"` |
+| blob5 | protocol_version | header value or _(empty)_ | `"2026-07-28"` | `"2026-07-28"` |
+| blob6 | client_info | _(empty)_ | `"claude-ai/1.4.0"` | `"claude-ai/1.4.0"` |
 | double1 | step_number | _(absent)_ | 2 | _(absent)_ |
 | double2 | total_steps | _(absent)_ | 5 | _(absent)_ |
 | double3 | next_needed | _(absent)_ | 1=yes, 0=no | _(absent)_ |
@@ -30,6 +32,8 @@ Unified schema with three event types, all indexed on client name.
 **Note**: Absent doubles coerce to `0` in SQL queries. Always filter `WHERE blob1 = 'step'` before querying doubles to avoid matching session/summary events.
 
 **Key**: `double3` records the submitted `nextStepNeeded` flag. Normal steps can return `WISDOM_READY` with any valid tag when that flag is false; `begin` and meditation steps have separate response paths. These events are recorded before tool validation and do not include the `isMeditation` flag or result status, so completion-request counts do not prove successful completion. Missing step numbers and total counts are recorded as `0`, before schema defaults are applied.
+
+**Protocol revision and client identity (blob5, blob6)**: a `2026-07-28` request states its protocol revision and names its client (`name/version`) in `params._meta` on every call, so both are recorded for each `step` and `summary` event. A 2025-era client names its revision in the `MCP-Protocol-Version` header, which some clients omit, and identifies itself only in `initialize`. The stateless Worker cannot join that to later tool calls, so `blob6` is empty for those clients and `blob4`/`index1` remain the only clue to who they are. Both values come from the caller and are stored as sent, cut to 32 and 100 characters. Rows written before December 2026 have neither blob.
 
 ### What's NOT tracked (v4 change)
 
@@ -45,6 +49,7 @@ Analytics Engine is append-only — old data cannot be updated. When querying ac
 | v2 | 2026-02-18 ~14:24 | Added raw UA in fetch blob4. Tool: blob3=domain, blob4=client (blob3/4 swapped vs v1). |
 | v3 | 2026-02-18 ~15:00 | Fetch: blob3=JSON-RPC method. Added `Claude-User` to parseClient. Two data point types (fetch-level + tool-level). |
 | v4 | 2026-02-18 ~current | Unified schema. Dropped protocol noise (initialize, tools/list, DELETE). Three event types: session, step, summary. Added double3 (nextStepNeeded). All events indexed on client. |
+| v4 + identity | 2026-12 | Appended blob5 (protocol revision) and blob6 (client name and version). Positions 1 to 4 and the doubles are unchanged, so v4 queries still work. |
 
 **Historical filtering**: For v4 queries, filter with `WHERE blob1 IN ('session','step','summary')`. Old fetch-level rows have blob1=client name (not event type) so they're naturally excluded.
 
@@ -65,6 +70,37 @@ WHERE blob1 IN ('session', 'step', 'summary')
   AND timestamp >= NOW() - INTERVAL '7' DAY
 GROUP BY client
 ORDER BY events DESC
+```
+
+### Protocol revisions in use
+
+Shows whether `2026-07-28` clients have arrived, and how much traffic each older revision still carries. An empty revision means a 2025-era client that sent no `MCP-Protocol-Version` header, or a row older than December 2026.
+
+```sql
+SELECT
+  blob5 AS protocol_version,
+  SUM(_sample_interval) AS tool_calls
+FROM lotus_wisdom_usage
+WHERE blob1 IN ('step', 'summary')
+  AND timestamp >= NOW() - INTERVAL '30' DAY
+GROUP BY protocol_version
+ORDER BY tool_calls DESC
+```
+
+### Clients that name themselves
+
+Only `2026-07-28` clients appear here. Compare `client_info` with the User-Agent label to find clients `parseClient()` files under `unknown`.
+
+```sql
+SELECT
+  blob6 AS client_info,
+  index1 AS ua_label,
+  SUM(_sample_interval) AS tool_calls
+FROM lotus_wisdom_usage
+WHERE blob1 IN ('step', 'summary')
+  AND blob6 != ''
+GROUP BY client_info, ua_label
+ORDER BY tool_calls DESC
 ```
 
 ### Daily GET attempts (not active sessions)
