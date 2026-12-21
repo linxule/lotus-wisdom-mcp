@@ -13,6 +13,8 @@ bun run deploy
 
 Your server will be at `https://lotus-wisdom-mcp.<account>.workers.dev/mcp`.
 
+Releases of this repository deploy from CI: pushing a version tag runs the same `bun run deploy` before the package is published, using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
+
 ## Connect
 
 Any MCP client supporting Streamable HTTP can connect directly to the `/mcp` URL (tool, prompt and resource replies are JSON, not SSE). For Claude clients:

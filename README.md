@@ -448,8 +448,8 @@ dependencies and removes its temporary files on completion.
 
 Dependabot uses the `bun` ecosystem for the root, app, and worker packages so
 updates include their `bun.lock` files. CI verifies all three packages on pull
-requests. Merging a PR updates source only: a version tag publishes to npm and
-the MCP Registry, and the Cloudflare Worker requires a separate deployment.
+requests. Merging a PR updates source only: a version tag deploys the
+Cloudflare Worker, then publishes to npm and the MCP Registry.
 
 If npm publishes successfully but MCP Registry registration fails, retry only
 registration for the existing tag:
@@ -460,7 +460,8 @@ gh workflow run publish-mcp.yml --ref main -f registry_tag=vX.Y.Z
 
 Replace `vX.Y.Z` with the existing published version's tag. This revalidates the
 tagged source and waits for npm availability before
-registration. It does not republish npm or move the release tag.
+registration. It does not redeploy the Worker, republish npm or move the
+release tag.
 
 Enable debug mode:
 
