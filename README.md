@@ -521,7 +521,26 @@ Contributions are welcome! Please feel free to submit issues or pull requests on
 
 ## Version
 
-Current version: 0.10.0
+Current version: 0.11.0
+
+### What's New in 0.11.0
+
+- Serves MCP `2026-07-28`, the stateless revision with no `initialize`
+  handshake, on both the npm stdio server and the hosted endpoint. Clients on
+  the 2025 revisions connect as before, at the same URL.
+- The tool, prompt and resource lists are now advertised as fixed
+  (`listChanged: false`), and `2026-07-28` clients are told they may cache
+  them for an hour.
+- Discovery follows the final MCP Server Cards spec (SEP-2127). The card is at
+  `/mcp/server-card` and carries identity, endpoint and protocol versions
+  only; a new AI Catalog at `/.well-known/ai-catalog.json` points to it. The
+  earlier card URL still answers.
+- Errors and refused requests on the new protocol path are now logged, by the
+  hosted endpoint and on stderr by the stdio server.
+- Hosted-endpoint analytics also record the protocol revision and, when a
+  client gives it, the client's name and version.
+- Updated the MCP SDK to 2.6.0, MCP Apps to 2.2.0, Vite to 8.4.5 (clearing a
+  critical dev-server advisory) and TypeScript to 7.1.
 
 ### What's New in 0.10.0
 
