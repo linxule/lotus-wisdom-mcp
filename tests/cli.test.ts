@@ -53,6 +53,9 @@ it.each(cases)("starts the packaged CLI through %s for a %s client", async (name
     const summary = await client.callTool({ name: "lotuswisdom_summary", arguments: {} });
     expect(summary.isError).not.toBe(true);
     expect(summary.structuredContent?.journeyLength).toBe(0);
+    // Nothing is held yet, and a journey string from the caller does not stand in for it.
+    const told = await client.callTool({ name: "lotuswisdom_summary", arguments: { previousJourney: "begin → open" } });
+    expect(told.structuredContent?.journeyLength).toBe(0);
     // One process serves one connection, so the journey accumulates in memory
     // even when the client does not pass previousJourney back.
     await client.callTool({ name: "lotuswisdom", arguments: { tag: "begin", content: "Begin" } });

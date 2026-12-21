@@ -152,4 +152,14 @@ describe("summarizeJourney", () => {
     expect(Array.isArray(result.steps)).toBe(true);
     expect((result.steps as unknown[]).length).toBe(2);
   });
+
+  it("gives each step's opening words, marking only the ones it cut", () => {
+    const long = "A contemplation that runs well past the fifty characters a brief keeps";
+    const step = (content: string): LotusThoughtData => ({
+      tag: "open", content, stepNumber: 1, totalSteps: 1, nextStepNeeded: true, wisdomDomain: "process_flow",
+    });
+    const briefs = (summarizeJourney([step("Resting"), step(long), step("")]).steps as { brief: string }[])
+      .map((s) => s.brief);
+    expect(briefs).toEqual(["Resting", long.substring(0, 50) + "...", ""]);
+  });
 });

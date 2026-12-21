@@ -113,16 +113,16 @@ The tool declares `readOnlyHint`, `idempotentHint`, `destructiveHint: false`, an
 
 ### lotuswisdom_summary
 
-Get a summary of the current contemplative journey.
+Local package only. Reports the journey the server has recorded so far, which is useful when a model has lost track of where a long contemplation stands.
 
-**Inputs:**
+The hosted endpoint does not offer this tool. It keeps no journey between requests, and every `lotuswisdom` response there already returns the `journey` and `domainJourney` strings.
 
-* `previousJourney` (string, optional): The `journey` string from a previous response, used to reconstruct the summary in stateless clients.
+**Inputs:** none.
 
 **Returns:**
 - Journey length
 - Domain journey showing movement between wisdom domains
-- Summary of all steps with their tags, domains, and brief content
+- Each step's tag, domain and opening words
 
 ## MCP Prompts
 
@@ -521,7 +521,17 @@ Contributions are welcome! Please feel free to submit issues or pull requests on
 
 ## Version
 
-Current version: 0.11.0
+Current version: 0.12.0
+
+### What's New in 0.12.0
+
+- The hosted endpoint no longer offers `lotuswisdom_summary`. It keeps no
+  journey between requests, so the tool could only return the tags its caller
+  passed in. Each `lotuswisdom` response already carries the `journey` and
+  `domainJourney` strings. The local package keeps the tool.
+- In the local package, `lotuswisdom_summary` takes no inputs and reports the
+  journey the server holds. A step's opening words end in `...` only when
+  they were cut.
 
 ### What's New in 0.11.0
 

@@ -3,13 +3,13 @@
 // them by number (worker/ANALYTICS.md), and rows already written cannot be
 // re-ordered.
 import { isRecord, parseClient, requestIdentity } from "./parse-client.js";
-import { LOTUS_TOOL_NAME, SUMMARY_TOOL_NAME } from "./tool-defs.js";
+import { LOTUS_TOOL_NAME } from "./tool-defs.js";
 import { getWisdomDomain } from "./wisdom.js";
 
 export type UsageEvent = {
   indexes: [client: string];
   blobs: [
-    event: "session" | "step" | "summary",
+    event: "session" | "step",
     tag: string,
     domain: string,
     userAgent: string,
@@ -45,7 +45,7 @@ export function sessionEvent(
   };
 }
 
-// A POSTed JSON-RPC message, when it calls one of the two tools; null for
+// A POSTed JSON-RPC message, when it calls the contemplation tool; null for
 // everything else. Built from the request as sent, before the server validates
 // it, so a malformed argument is recorded as if it were missing.
 export function toolCallEvent(
@@ -56,19 +56,11 @@ export function toolCallEvent(
   if (!isRecord(body) || body.method !== "tools/call") return null;
   const params = body.params;
   if (!isRecord(params)) return null;
-  const isStep = params.name === LOTUS_TOOL_NAME;
-  if (!isStep && params.name !== SUMMARY_TOOL_NAME) return null;
+  if (params.name !== LOTUS_TOOL_NAME) return null;
 
   const indexes: UsageEvent["indexes"] = [parseClient(userAgent)];
   const ua = userAgent.substring(0, USER_AGENT_LIMIT);
   const { protocolVersion, clientInfo } = requestIdentity(params, headerVersion);
-  if (!isStep) {
-    return {
-      indexes,
-      blobs: ["summary", "", "", ua, protocolVersion, clientInfo],
-    };
-  }
-
   const args = isRecord(params.arguments) ? params.arguments : {};
   const tag =
     typeof args.tag === "string" ? args.tag.substring(0, TAG_LIMIT) : "";

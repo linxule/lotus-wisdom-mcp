@@ -12,7 +12,13 @@ export const SERVER_NAME = "lotus-wisdom";
 // Surfaced in the initialize response so the host/model knows how to drive the
 // server (rather than burying the only usage hint inside a tool description).
 export const SERVER_INSTRUCTIONS =
-  "Lotus Wisdom is a contemplative reasoning aid. Begin every inquiry by calling the `lotuswisdom` tool with tag='begin' to receive the framework, then iterate with contemplation tags (open, examine, recognize, integrate, …). Do NOT speak the final wisdom until a step returns status='WISDOM_READY'. In stateless clients, pass the `journey` string from the previous response forward as `previousJourney` to preserve continuity. Use `lotuswisdom_summary` to inspect the journey so far.";
+  "Lotus Wisdom is a contemplative reasoning aid. Begin every inquiry by calling the `lotuswisdom` tool with tag='begin' to receive the framework, then iterate with contemplation tags (open, examine, recognize, integrate, …). Do NOT speak the final wisdom until a step returns status='WISDOM_READY'. In stateless clients, pass the `journey` string from the previous response forward as `previousJourney` to preserve continuity.";
+
+// Added to the instructions where the summary tool exists: the stdio server,
+// which keeps the journey in memory. The hosted endpoint keeps nothing, so a
+// summary there could only hand back the tags the caller passed in.
+export const SUMMARY_INSTRUCTION =
+  " Use `lotuswisdom_summary` to see the journey recorded so far.";
 
 // --- Ext-apps UI resource -------------------------------------------------
 
@@ -57,14 +63,17 @@ const PUBLIC_CACHE_HINT = {
 
 // Second argument to `new McpServer(SERVER_INFO, ...)`, shared so both
 // transports advertise the same capabilities. `ui` is false only when the
-// stdio server runs without the built journey HTML.
-export function serverOptions({ ui }: { ui: boolean }) {
+// stdio server runs without the built journey HTML; `summary` is true only
+// on the stdio server, which registers the summary tool.
+export function serverOptions({ ui, summary }: { ui: boolean; summary: boolean }) {
   // The lists are fixed per version, so there is never a change to announce.
   // McpServer's default (listChanged: true) invites 2026-07-28 clients to hold
   // a subscriptions/listen stream open against a server with nothing to send.
   const fixed = { listChanged: false };
   return {
-    instructions: SERVER_INSTRUCTIONS,
+    instructions: summary
+      ? SERVER_INSTRUCTIONS + SUMMARY_INSTRUCTION
+      : SERVER_INSTRUCTIONS,
     capabilities: {
       tools: fixed,
       prompts: fixed,
@@ -100,7 +109,7 @@ export const LOTUS_DESCRIPTION = `Contemplative reasoning tool. Use for complex 
 **Tags:** begin (FIRST - receives framework), then: open/engage/express (process), examine/reflect/verify/refine/complete (meta-cognitive), recognize/transform/integrate/transcend/embody (non-dual), upaya/expedient/direct/gradual/sudden (skillful-means), meditate (pause).`;
 
 export const SUMMARY_DESCRIPTION =
-  "Get a summary of the current contemplative journey";
+  "Report the contemplative journey recorded so far: each step's tag, wisdom domain and opening words";
 
 // Host hints describe access to external business data. Transport wrappers still
 // maintain the local journey or record worker analytics; these are not purity guarantees.
@@ -159,14 +168,8 @@ export const lotusInputShape = {
     ),
 };
 
-export const summaryInputShape = {
-  previousJourney: z
-    .string()
-    .optional()
-    .describe(
-      "Pass the journey string from a previous response to reconstruct the current journey summary.",
-    ),
-};
+// No inputs: the summary reports what the stdio server holds in memory.
+export const summaryInputShape = {};
 
 // --- Output schemas (zod raw shapes) --------------------------------------
 //

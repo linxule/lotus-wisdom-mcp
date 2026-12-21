@@ -12,8 +12,6 @@ import registryEntry from "../../server.json";
 // stdio server (index.ts) via src/shared/* — single source of truth, no drift.
 import {
   processThought,
-  parsePreviousJourney,
-  summarizeJourney,
   structuredContentFor,
 } from "../../src/shared/wisdom.js";
 import {
@@ -27,14 +25,9 @@ import {
   LOTUS_TOOL_NAME,
   LOTUS_TOOL_TITLE,
   LOTUS_DESCRIPTION,
-  SUMMARY_TOOL_NAME,
-  SUMMARY_TOOL_TITLE,
-  SUMMARY_DESCRIPTION,
   READ_ONLY_ANNOTATIONS,
   lotusInputSchema,
   lotusOutputSchema,
-  summaryInputSchema,
-  summaryOutputSchema,
   ICON_URL,
 } from "../../src/shared/tool-defs.js";
 import { registerLotusPrompts } from "../../src/shared/prompts.js";
@@ -57,7 +50,7 @@ function track(env: Env, event: UsageEvent) {
   } catch {}
 }
 
-// Three event types, all indexed on client; src/shared/usage-event.ts builds
+// Two event types, both indexed on client; src/shared/usage-event.ts builds
 // them and holds the schema.
 function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
   const userAgent = request.headers.get("user-agent") ?? "";
@@ -88,7 +81,7 @@ function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
 // =============================================================================
 
 function createWisdomServer(): McpServer {
-  const server = new McpServer(SERVER_INFO, serverOptions({ ui: true }));
+  const server = new McpServer(SERVER_INFO, serverOptions({ ui: true, summary: false }));
 
   // Ext-apps UI resource.
   server.registerResource(
@@ -149,28 +142,8 @@ function createWisdomServer(): McpServer {
     },
   );
 
-  // Tool: lotuswisdom_summary
-  server.registerTool(
-    SUMMARY_TOOL_NAME,
-    {
-      title: SUMMARY_TOOL_TITLE,
-      description: SUMMARY_DESCRIPTION,
-      inputSchema: summaryInputSchema,
-      outputSchema: summaryOutputSchema,
-      annotations: { title: SUMMARY_TOOL_TITLE, ...READ_ONLY_ANNOTATIONS },
-    },
-    async (input) => {
-      const result = summarizeJourney(
-        parsePreviousJourney(input.previousJourney),
-      );
-      return {
-        content: [
-          { type: "text" as const, text: JSON.stringify(result, null, 2) },
-        ],
-        structuredContent: result,
-      };
-    },
-  );
+  // No summary tool here: this server keeps no journey, so a summary could
+  // only return the tags the caller sent. The stdio server has one.
 
   // MCP Prompts — guided contemplative-session entry points.
   registerLotusPrompts(server);
@@ -298,7 +271,6 @@ function renderLlmsTxt(origin: string): string {
 
 ## Tools
 - \`${LOTUS_TOOL_NAME}\`: Structured contemplation across wisdom domains (\`begin\`, \`open\`, \`engage\`, \`express\`, \`examine\`, \`reflect\`, \`verify\`, \`refine\`, \`complete\`, \`recognize\`, \`transform\`, \`integrate\`, \`transcend\`, \`embody\`, \`upaya\`, \`expedient\`, \`direct\`, \`gradual\`, \`sudden\`, \`meditate\`). Pass \`previousJourney\` across steps on stateless clients.
-- \`${SUMMARY_TOOL_NAME}\`: Summarize the contemplative journey so far.
 
 ## Prompts
 - \`contemplate\` (arg: \`question\`)

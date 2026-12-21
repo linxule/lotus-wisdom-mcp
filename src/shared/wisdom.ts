@@ -354,6 +354,8 @@ export function processThought(
 
 // --- Journey summary ------------------------------------------------------
 
+const BRIEF_LIMIT = 50;
+
 export function summarizeJourney(steps: LotusThoughtData[]): LotusResult {
   const { domainJourney } = buildJourney(steps);
   return {
@@ -364,7 +366,10 @@ export function summarizeJourney(steps: LotusThoughtData[]): LotusResult {
       tag: s.tag,
       domain: s.wisdomDomain,
       stepNumber: s.stepNumber,
-      brief: s.content ? s.content.substring(0, 50) + "..." : "",
+      brief:
+        s.content.length > BRIEF_LIMIT
+          ? s.content.substring(0, BRIEF_LIMIT) + "..."
+          : s.content,
     })),
   };
 }

@@ -28,7 +28,8 @@ describe("MCP handshake (in-memory)", () => {
       tools: { listChanged: false },
       prompts: { listChanged: false },
     });
-    expect(client.getInstructions() ?? "").toContain("lotuswisdom");
+    // The stdio server keeps the journey, so its instructions offer the summary.
+    expect(client.getInstructions() ?? "").toContain("`lotuswisdom_summary`");
   });
 
   it("lists both tools with read-only annotations and an output schema", async () => {

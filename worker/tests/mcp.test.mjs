@@ -91,8 +91,6 @@ async function runJourney(client) {
   });
   assert.equal(end.status, "WISDOM_READY");
   assert.equal(end.journey, "begin → examine → meditate");
-  const summary = await client.callTool({ name: "lotuswisdom_summary", arguments: { previousJourney: end.journey } });
-  assert.equal(summary.structuredContent.journeyLength, 3);
 }
 
 test("worker serves JSON MCP requests and reconstructs stateless journeys", { timeout: 60_000 }, async () => {
@@ -126,7 +124,7 @@ test("worker serves JSON MCP requests and reconstructs stateless journeys", { ti
   assert.equal(robots.status, 200);
   assert.match(await robots.text(), /Allow: \//);
   const { tools } = await rpc("tools/list");
-  assert.deepEqual(tools.map(tool => tool.name).sort(), ["lotuswisdom", "lotuswisdom_summary"]);
+  assert.deepEqual(tools.map(tool => tool.name).sort(), ["lotuswisdom"]);
   const { prompts } = await rpc("prompts/list");
   assert.deepEqual(
     prompts.map(prompt => [prompt.name, prompt.arguments.map(arg => arg.name)]).sort(),
@@ -155,14 +153,16 @@ test("worker serves JSON MCP requests and reconstructs stateless journeys", { ti
   assert.equal(end.structuredContent.status, "WISDOM_READY");
   assert.equal(end.structuredContent.journey, "begin → examine → meditate");
   assert.equal(end.structuredContent.finalJourney, end.structuredContent.journey);
-  const summary = await rpc("tools/call", {
-    name: "lotuswisdom_summary", arguments: { previousJourney: end.structuredContent.journey },
-  });
-  assert.equal(summary.structuredContent.journeyLength, 3);
-  const fresh = await rpc("tools/call", { name: "lotuswisdom_summary", arguments: {} });
-  assert.equal(fresh.structuredContent.journeyLength, 0);
   const invalid = await rpc("tools/call", { name: "lotuswisdom", arguments: { tag: "examine" } });
   assert.equal(invalid.isError, true);
+  // This server keeps no journey, so it has no summary tool to offer.
+  const gone = await worker.fetch("/mcp", {
+    method: "POST",
+    headers: JSON_ACCEPT,
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name: "lotuswisdom_summary", arguments: {} } }),
+  });
+  assert.equal(gone.status, 200);
+  assert.deepEqual((await gone.json()).error, { code: -32602, message: "Tool lotuswisdom_summary not found" });
   // The reply this leg exists for: Claude Desktop Connectors draw the journey
   // UI from resources/read and cannot parse it as SSE. rpc() holds it to JSON.
   const ui = await rpc("resources/read", { uri: UI_URI });
@@ -178,8 +178,9 @@ test("a 2026-07-28 client completes a journey with no handshake", { timeout: 60_
   try {
     assert.equal(client.getProtocolEra(), "modern");
     assert.equal(client.getServerVersion().name, "lotus-wisdom");
-    assert.match(client.getInstructions(), /lotuswisdom/);
-    assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ["lotuswisdom", "lotuswisdom_summary"]);
+    assert.match(client.getInstructions(), /`lotuswisdom`/);
+    assert.doesNotMatch(client.getInstructions(), /lotuswisdom_summary/);
+    assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ["lotuswisdom"]);
     assert.deepEqual((await client.listPrompts()).prompts.map(prompt => prompt.name).sort(), ["contemplate", "deep-inquiry"]);
     assert.deepEqual((await client.listResources()).resources.map(resource => resource.uri), [UI_URI]);
     const ui = await client.readResource({ uri: UI_URI });
@@ -191,7 +192,7 @@ test("a 2026-07-28 client completes a journey with no handshake", { timeout: 60_
 
     // The same contract as the 2025-era leg: every reply here is one JSON body.
     assert.equal(exchanges.some(exchange => exchange.method === "initialize"), false);
-    assert.ok(exchanges.length >= 9, `expected the whole session on the wire, saw ${exchanges.length}`);
+    assert.ok(exchanges.length >= 8, `expected the whole session on the wire, saw ${exchanges.length}`);
     for (const exchange of exchanges) {
       assert.equal(exchange.http, "POST");
       assert.equal(exchange.status, 200, JSON.stringify(exchange));
@@ -239,7 +240,7 @@ test("both protocol eras are served the same tools, prompts and resources", { ti
     // Selected by HTTP status, not by a parsed body: an SSE reply has no JSON
     // to parse and must fail here rather than drop out of the loop.
     const answered = legacy.exchanges.filter(exchange => exchange.http === "POST" && exchange.status === 200);
-    assert.ok(answered.length >= 9, `expected the whole session on the wire, saw ${answered.length}`);
+    assert.ok(answered.length >= 8, `expected the whole session on the wire, saw ${answered.length}`);
     for (const exchange of answered) {
       assert.match(exchange.contentType, /^application\/json/, exchange.method);
     }
@@ -350,7 +351,7 @@ test("the server card matches the published schema and what the server does", { 
     });
     assert.equal(listed.status, 200, protocolVersion);
     assert.match(listed.headers.get("content-type"), /^application\/json/, protocolVersion);
-    assert.equal((await listed.json()).result.tools.length, 2, protocolVersion);
+    assert.deepEqual((await listed.json()).result.tools.map(tool => tool.name), ["lotuswisdom"], protocolVersion);
   }
   const identity = discover._meta["io.modelcontextprotocol/serverInfo"];
   assert.equal(identity.version, card.version);

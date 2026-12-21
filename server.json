@@ -8,7 +8,7 @@
     "source": "github",
     "id": "963596268"
   },
-  "version": "0.11.0",
+  "version": "0.12.0",
   "websiteUrl": "https://lotus-wisdom.linxule.com",
   "icons": [
     {
@@ -23,7 +23,7 @@
     {
       "registryType": "npm",
       "identifier": "lotus-wisdom-mcp",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "transport": {
         "type": "stdio"
       }
