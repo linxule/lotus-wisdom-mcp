@@ -36586,7 +36586,7 @@ function processThought(input2, thoughtProcess) {
     };
   }
   if (input2.tag === "meditate" && input2.nextStepNeeded) {
-    const { journey: journey2 } = buildJourney(nextProcess);
+    const { journey: journey2, domainJourney: domainJourney2 } = buildJourney(nextProcess);
     return {
       result: {
         status: "MEDITATION_COMPLETE",
@@ -36596,7 +36596,8 @@ function processThought(input2, thoughtProcess) {
         instruction: "Continue with what arose from stillness",
         stepNumber: input2.stepNumber,
         totalSteps,
-        journey: journey2
+        journey: journey2,
+        domainJourney: domainJourney2
       },
       thoughtProcess: nextProcess
     };
@@ -36636,6 +36637,7 @@ function processThought(input2, thoughtProcess) {
     thoughtProcess: nextProcess
   };
 }
+var BRIEF_LIMIT = 50;
 function summarizeJourney(steps) {
   const { domainJourney } = buildJourney(steps);
   return {
@@ -36646,7 +36648,7 @@ function summarizeJourney(steps) {
       tag: s.tag,
       domain: s.wisdomDomain,
       stepNumber: s.stepNumber,
-      brief: s.content ? s.content.substring(0, 50) + "..." : ""
+      brief: s.content.length > BRIEF_LIMIT ? s.content.substring(0, BRIEF_LIMIT) + "..." : s.content
     }))
   };
 }
@@ -36666,11 +36668,12 @@ function structuredContentFor(result) {
 }
 
 // src/shared/version.ts
-var VERSION2 = "0.11.0";
+var VERSION2 = "0.12.0";
 
 // src/shared/tool-defs.ts
 var SERVER_NAME = "lotus-wisdom";
-var SERVER_INSTRUCTIONS = "Lotus Wisdom is a contemplative reasoning aid. Begin every inquiry by calling the `lotuswisdom` tool with tag='begin' to receive the framework, then iterate with contemplation tags (open, examine, recognize, integrate, \u2026). Do NOT speak the final wisdom until a step returns status='WISDOM_READY'. In stateless clients, pass the `journey` string from the previous response forward as `previousJourney` to preserve continuity. Use `lotuswisdom_summary` to inspect the journey so far.";
+var SERVER_INSTRUCTIONS = "Lotus Wisdom is a contemplative reasoning aid. Begin every inquiry by calling the `lotuswisdom` tool with tag='begin' to receive the framework, then iterate with contemplation tags (open, examine, recognize, integrate, \u2026). Do NOT speak the final wisdom until a step returns status='WISDOM_READY'. In stateless clients, pass the `journey` string from the previous response forward as `previousJourney` to preserve continuity.";
+var SUMMARY_INSTRUCTION = " Use `lotuswisdom_summary` to see the journey recorded so far.";
 var RESOURCE_URI = "ui://lotuswisdom/journey.html";
 var EXT_APPS_MIME = "text/html;profile=mcp-app";
 var LOTUS_TOOL_META = {
@@ -36692,10 +36695,10 @@ var PUBLIC_CACHE_HINT = {
   ttlMs: PUBLIC_CACHE_TTL_SECONDS * 1e3,
   cacheScope: "public"
 };
-function serverOptions({ ui }) {
+function serverOptions({ ui, summary }) {
   const fixed = { listChanged: false };
   return {
-    instructions: SERVER_INSTRUCTIONS,
+    instructions: summary ? SERVER_INSTRUCTIONS + SUMMARY_INSTRUCTION : SERVER_INSTRUCTIONS,
     capabilities: {
       tools: fixed,
       prompts: fixed,
@@ -36722,7 +36725,7 @@ var LOTUS_DESCRIPTION = `Contemplative reasoning tool. Use for complex problems 
 **Workflow:** Always start with tag='begin' (returns framework). Then continue with contemplation tags. Do NOT output wisdom until status='WISDOM_READY'.
 
 **Tags:** begin (FIRST - receives framework), then: open/engage/express (process), examine/reflect/verify/refine/complete (meta-cognitive), recognize/transform/integrate/transcend/embody (non-dual), upaya/expedient/direct/gradual/sudden (skillful-means), meditate (pause).`;
-var SUMMARY_DESCRIPTION = "Get a summary of the current contemplative journey";
+var SUMMARY_DESCRIPTION = "Report the contemplative journey recorded so far: each step's tag, wisdom domain and opening words";
 var READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -36744,11 +36747,7 @@ var lotusInputShape = {
     'Pass the journey string from the previous response to maintain journey tracking (e.g. "begin \u2192 open \u2192 examine").'
   )
 };
-var summaryInputShape = {
-  previousJourney: external_exports.string().optional().describe(
-    "Pass the journey string from a previous response to reconstruct the current journey summary."
-  )
-};
+var summaryInputShape = {};
 var JOURNEY_STEP = external_exports.object({
   tag: external_exports.string(),
   domain: external_exports.string().optional(),
@@ -36853,7 +36852,7 @@ var debug = process.env.LOTUS_DEBUG === "true";
 function createServer() {
   const server = new McpServer(
     SERVER_INFO,
-    serverOptions({ ui: Boolean(journeyHtml) })
+    serverOptions({ ui: Boolean(journeyHtml), summary: true })
   );
   let thoughtProcess = [];
   if (journeyHtml) {
@@ -36928,9 +36927,8 @@ function createServer() {
       outputSchema: summaryOutputSchema,
       annotations: { title: SUMMARY_TOOL_TITLE, ...READ_ONLY_ANNOTATIONS }
     },
-    async (input2) => {
-      const steps = thoughtProcess.length > 0 ? thoughtProcess : parsePreviousJourney(input2.previousJourney);
-      const result = summarizeJourney(steps);
+    async () => {
+      const result = summarizeJourney(thoughtProcess);
       return {
         content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
         structuredContent: result

@@ -12,7 +12,7 @@ Unified schema with three event types, all indexed on client name.
 |-------|---------|-------------|
 | `session` | GET /mcp or /mcp/ | Legacy event name for a GET attempt; the stateless worker returns 405 and opens no session |
 | `step` | `tools/call` lotuswisdom | Contemplation step (begin, examine, express, etc.) |
-| `summary` | `tools/call` lotuswisdom_summary | Journey summary request |
+| `summary` | `tools/call` lotuswisdom_summary | Journey summary request. Written until 0.11.0; the hosted server has had no summary tool since 0.12.0 |
 
 ### Field mapping
 
@@ -52,6 +52,7 @@ Analytics Engine is append-only — old data cannot be updated. When querying ac
 | v3 | 2026-02-18 ~15:00 | Fetch: blob3=JSON-RPC method. Added `Claude-User` to parseClient. Two data point types (fetch-level + tool-level). |
 | v4 | 2026-02-18 ~current | Unified schema. Dropped protocol noise (initialize, tools/list, DELETE). Three event types: session, step, summary. Added double3 (nextStepNeeded). All events indexed on client. |
 | v4 + identity | 2026-12 | Appended blob5 (protocol revision) and blob6 (client name and version). Positions 1 to 4 and the doubles are unchanged, so v4 queries still work. |
+| v4, no summary | 2026-12 (0.12.0) | The hosted server dropped the summary tool, so no `summary` rows are written from here on. Earlier rows stay until they age out, and queries that name `summary` still run. |
 
 **Historical filtering**: For v4 queries, filter with `WHERE blob1 IN ('session','step','summary')`. Old fetch-level rows have blob1=client name (not event type) so they're naturally excluded.
 
@@ -186,7 +187,7 @@ ORDER BY requests DESC
 LIMIT 20
 ```
 
-### Summary tool usage (who uses it)
+### Summary tool usage (rows written until 0.11.0)
 
 ```sql
 SELECT

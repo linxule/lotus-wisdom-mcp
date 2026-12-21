@@ -75,7 +75,8 @@ Cloudflare CLI builds the Worker with the project-local Wrangler bundler.
 - **No change notifications**: the tool, prompt and resource lists are fixed per version, so the server advertises `listChanged: false`. A `2026-07-28` client that sends `subscriptions/listen` anyway gets the one SSE reply this server makes: an acknowledgement of an empty subscription, then the result, and the stream closes. Left at the SDK default, the client would hold that stream open for nothing
 - **Cache hints**: `2026-07-28` list results, `resources/read` and `server/discover` are marked `cacheScope: "public"` with a one-hour `ttlMs`. They are the same for every caller and change only on deploy
 - **Client-driven continuity**: journey continuity is carried by the optional `previousJourney` tool parameter rather than server-side sessions
-- **Shared logic**: tools, schemas, prompts, and domain logic are imported from `../../src/shared/*` — identical to the local stdio server, no drift
+- **Shared logic**: schemas, prompts, and domain logic are imported from `../../src/shared/*`, the same code the local stdio server runs
+- **One tool**: `lotuswisdom`. The local server also has `lotuswisdom_summary`, which reports the journey it holds in memory; this server holds none
 - **`GET /mcp` returns 405**: the server emits no server-initiated notifications, so there is no SSE stream to open
 - **Branding**: the `initialize` response and every `2026-07-28` result carry the server icon and `websiteUrl` (from `SERVER_INFO`)
 - **`/icon.png`** (also `/favicon.png`, `/favicon.ico`): serves the lotus logo as same-origin, edge-cached PNG bytes (falling back to a redirect only if the upstream asset is unavailable), so clients and favicon crawlers get a real image at a stable URL

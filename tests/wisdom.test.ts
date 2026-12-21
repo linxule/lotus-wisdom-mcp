@@ -52,6 +52,24 @@ describe("processThought", () => {
     expect(result.status).toBe("MEDITATION_COMPLETE");
   });
 
+  // The hosted server has no summary tool: each response has to say where the
+  // journey stands, whichever of the four response shapes it is.
+  it("returns the journey and the domain journey from every kind of step", () => {
+    const begin = processThought(input({ tag: "begin", stepNumber: 1 }), []);
+    const open = processThought(input({ tag: "open", stepNumber: 2 }), begin.thoughtProcess);
+    const pause = processThought(input({ tag: "meditate", stepNumber: 3 }), open.thoughtProcess);
+    const end = processThought(
+      input({ tag: "integrate", stepNumber: 4, nextStepNeeded: false }),
+      pause.thoughtProcess,
+    );
+    expect([begin, open, pause, end].map(({ result }) => [result.status, result.journey, result.domainJourney])).toEqual([
+      ["FRAMEWORK_RECEIVED", "begin", "entry"],
+      ["processing", "begin → open", "entry → process_flow"],
+      ["MEDITATION_COMPLETE", "begin → open → meditate", "entry → process_flow → meditation"],
+      ["WISDOM_READY", "begin → open → meditate → integrate", "entry → process_flow → meditation → non_dual_recognition"],
+    ]);
+  });
+
   it("carries actual response journeys through a stateless inquiry ending in meditation", () => {
     const begin = processThought(input({ tag: "begin", stepNumber: 1 }), []).result;
     expect(begin.journey).toBe("begin");
@@ -151,5 +169,15 @@ describe("summarizeJourney", () => {
     expect(result.journeyLength).toBe(2);
     expect(Array.isArray(result.steps)).toBe(true);
     expect((result.steps as unknown[]).length).toBe(2);
+  });
+
+  it("gives each step's opening words, marking only the ones it cut", () => {
+    const long = "A contemplation that runs well past the fifty characters a brief keeps";
+    const step = (content: string): LotusThoughtData => ({
+      tag: "open", content, stepNumber: 1, totalSteps: 1, nextStepNeeded: true, wisdomDomain: "process_flow",
+    });
+    const briefs = (summarizeJourney([step("Resting"), step(long), step("")]).steps as { brief: string }[])
+      .map((s) => s.brief);
+    expect(briefs).toEqual(["Resting", long.substring(0, 50) + "...", ""]);
   });
 });

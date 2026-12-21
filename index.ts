@@ -9,7 +9,6 @@ import { fileURLToPath } from "url";
 import {
   type LotusThoughtData,
   processThought,
-  parsePreviousJourney,
   summarizeJourney,
   structuredContentFor,
 } from "./src/shared/wisdom.js";
@@ -53,7 +52,7 @@ const debug = process.env.LOTUS_DEBUG === "true";
 export default function createServer() {
   const server = new McpServer(
     SERVER_INFO,
-    serverOptions({ ui: Boolean(journeyHtml) }),
+    serverOptions({ ui: Boolean(journeyHtml), summary: true }),
   );
 
   // The stdio transport hosts a single contemplative session, so the journey
@@ -138,14 +137,8 @@ export default function createServer() {
       outputSchema: summaryOutputSchema,
       annotations: { title: SUMMARY_TOOL_TITLE, ...READ_ONLY_ANNOTATIONS },
     },
-    async (input) => {
-      // Prefer in-process state; fall back to previousJourney reconstruction
-      // for parity with the stateless Worker transport.
-      const steps =
-        thoughtProcess.length > 0
-          ? thoughtProcess
-          : parsePreviousJourney(input.previousJourney);
-      const result = summarizeJourney(steps);
+    async () => {
+      const result = summarizeJourney(thoughtProcess);
       return {
         content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
         structuredContent: result,

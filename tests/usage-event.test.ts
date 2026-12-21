@@ -56,12 +56,10 @@ describe("toolCallEvent", () => {
     expect(toolCallEvent(body, UA, null)?.doubles).toEqual([3, 3, 0]);
   });
 
-  it("records a summary with no step fields", () => {
-    const body = call("lotuswisdom_summary", {}, ENVELOPE);
-    expect(toolCallEvent(body, UA, null)).toEqual({
-      indexes: ["claude-ai"],
-      blobs: ["summary", "", "", "Claude-User", "2026-07-28", "claude-ai/1.4.0"],
-    });
+  // The hosted endpoint has no summary tool. A call to it is answered with
+  // an error and is not usage.
+  it("records nothing for the summary tool", () => {
+    expect(toolCallEvent(call("lotuswisdom_summary", {}, ENVELOPE), UA, null)).toBeNull();
   });
 
   it("records malformed arguments as if missing, and caps long values", () => {

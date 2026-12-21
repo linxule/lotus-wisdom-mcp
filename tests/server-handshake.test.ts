@@ -1,7 +1,8 @@
 // Integration test crossing the transport <-> shared-module boundary: drives the
 // real McpServer (from index.ts's createServer factory) over an in-memory
-// transport and asserts the full handshake. createServer shares its entire tool/
-// prompt/instruction surface with the Worker via src/shared, so this guards both.
+// transport and asserts the full handshake. The Worker builds its server from
+// the same src/shared definitions, without the summary tool; its own surface is
+// asserted in worker/tests/mcp.test.mjs.
 import { describe, it, expect } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import createServer from "../index";
@@ -28,7 +29,8 @@ describe("MCP handshake (in-memory)", () => {
       tools: { listChanged: false },
       prompts: { listChanged: false },
     });
-    expect(client.getInstructions() ?? "").toContain("lotuswisdom");
+    // The stdio server keeps the journey, so its instructions offer the summary.
+    expect(client.getInstructions() ?? "").toContain("`lotuswisdom_summary`");
   });
 
   it("lists both tools with read-only annotations and an output schema", async () => {
