@@ -392,6 +392,8 @@ ChatGPT only supports remote MCP servers over HTTPS. Use [Smithery](https://smit
 
 A public instance is available at `https://lotus-wisdom.linxule.com/mcp`. No API key needed.
 
+It serves MCP `2026-07-28` and the 2025-era protocol revisions from that one URL, as does the npm package over stdio, so current and older clients connect the same way. Clients that discover servers on their own can start from `https://lotus-wisdom.linxule.com/.well-known/ai-catalog.json`, which points to the server card at `/mcp/server-card`.
+
 For clients supporting Streamable HTTP, connect directly to the URL. For stdio-only clients, use `mcp-remote`:
 
 ```json
@@ -414,14 +416,15 @@ Use Bun 1.4.2 and Node.js 24 to match CI.
 ```bash
 bun install --frozen-lockfile
 bun run typecheck
-bun run test
 bun run build
+bun run test
 bun run test:package
 bun run start
 ```
 
 The build installs the app's locked dependencies and rebuilds the tracked
-`dist/bundle.js` and `dist/journey.html` artifacts. Check the app with
+`dist/bundle.js` and `dist/journey.html` artifacts. It runs before the tests
+because the CLI tests start that bundle. Check the app with
 `cd app && bunx tsc --noEmit && bun run test`. The suite covers the single-file
 build (the local Vite plugin inlines JavaScript and CSS into one HTML resource;
 tests cover dynamic imports and HTML escaping) and the journey itself:

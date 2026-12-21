@@ -40,6 +40,51 @@ export const SERVER_INFO = {
   icons: [{ src: ICON_URL, mimeType: "image/png", sizes: ["512x512"] }],
 };
 
+// --- Server options -------------------------------------------------------
+
+export const UI_EXTENSION_ID = "io.modelcontextprotocol/ui";
+
+// How long clients and shared caches may reuse this server's public surface:
+// the tool, prompt and resource lists, the UI resource, and the Worker's
+// discovery documents. All of it is the same for every caller and changes only
+// when a new version is deployed.
+export const PUBLIC_CACHE_TTL_SECONDS = 3600;
+
+const PUBLIC_CACHE_HINT = {
+  ttlMs: PUBLIC_CACHE_TTL_SECONDS * 1000,
+  cacheScope: "public",
+} as const;
+
+// Second argument to `new McpServer(SERVER_INFO, ...)`, shared so both
+// transports advertise the same capabilities. `ui` is false only when the
+// stdio server runs without the built journey HTML.
+export function serverOptions({ ui }: { ui: boolean }) {
+  // The lists are fixed per version, so there is never a change to announce.
+  // McpServer's default (listChanged: true) invites 2026-07-28 clients to hold
+  // a subscriptions/listen stream open against a server with nothing to send.
+  const fixed = { listChanged: false };
+  return {
+    instructions: SERVER_INSTRUCTIONS,
+    capabilities: {
+      tools: fixed,
+      prompts: fixed,
+      ...(ui
+        ? { resources: fixed, extensions: { [UI_EXTENSION_ID]: {} } }
+        : {}),
+    },
+    // 2026-07-28 requires ttlMs/cacheScope on these results; the SDK's default
+    // is "private, never reuse". 2025-era responses do not carry the fields.
+    cacheHints: {
+      "server/discover": PUBLIC_CACHE_HINT,
+      "tools/list": PUBLIC_CACHE_HINT,
+      "prompts/list": PUBLIC_CACHE_HINT,
+      "resources/list": PUBLIC_CACHE_HINT,
+      "resources/templates/list": PUBLIC_CACHE_HINT,
+      "resources/read": PUBLIC_CACHE_HINT,
+    },
+  };
+}
+
 // --- Tool identity --------------------------------------------------------
 
 export const LOTUS_TOOL_NAME = "lotuswisdom";

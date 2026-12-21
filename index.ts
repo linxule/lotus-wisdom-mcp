@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { McpServer } from "@modelcontextprotocol/server";
-import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { existsSync, readFileSync, realpathSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
@@ -15,7 +15,7 @@ import {
 } from "./src/shared/wisdom.js";
 import {
   SERVER_INFO,
-  SERVER_INSTRUCTIONS,
+  serverOptions,
   RESOURCE_URI,
   EXT_APPS_MIME,
   LOTUS_TOOL_META,
@@ -48,11 +48,13 @@ try {
 
 const debug = process.env.LOTUS_DEBUG === "true";
 
-// Factory function — also used as the Smithery deployment entry point.
+// Factory function: serveStdio builds one server per connection from it. Also
+// the package's default export.
 export default function createServer() {
-  const server = new McpServer(SERVER_INFO, {
-    instructions: SERVER_INSTRUCTIONS,
-  });
+  const server = new McpServer(
+    SERVER_INFO,
+    serverOptions({ ui: Boolean(journeyHtml) }),
+  );
 
   // The stdio transport hosts a single contemplative session, so the journey
   // is accumulated in-process across tool calls.
@@ -60,10 +62,6 @@ export default function createServer() {
 
   // Ext-apps UI resource — registered only when the built HTML is available.
   if (journeyHtml) {
-    server.server.registerCapabilities({
-      extensions: { "io.modelcontextprotocol/ui": {} },
-    } as any);
-
     server.registerResource(
       RESOURCE_URI,
       RESOURCE_URI,
@@ -161,15 +159,27 @@ export default function createServer() {
   return server;
 }
 
-// STDIO mode (npx, local dev, Claude Code)
+// STDIO mode (npx, local dev, Claude Code, Smithery). serveStdio owns the
+// transport and settles the protocol era from what the client sends first: a
+// request carrying the 2026-07-28 `_meta` envelope, or `initialize` from an
+// earlier client. (`server/discover` alone settles nothing: it is answered
+// provisionally and the next request decides.) One createServer() instance
+// then serves the connection, so the in-process journey above still
+// accumulates across its tool calls.
+//
+// Nothing here throws. serveStdio builds the instance when a client first
+// needs one and answers failures on the wire. Some of them (a server that
+// fails to build, a revision it does not serve) it also reports, and only
+// through onerror.
 export async function startStdioServer() {
-  const server = createServer();
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  const handle = serveStdio(() => createServer(), {
+    onerror: (error) => console.error("Lotus Wisdom MCP Server error:", error),
+  });
   console.error(`Lotus Wisdom MCP Server v${VERSION} running`);
+  return handle;
 }
 
-// Only run stdio when executed directly (not when imported by Smithery CLI).
+// Only run stdio when executed directly, not when imported.
 const isDirectRun =
   process.argv[1] &&
   existsSync(process.argv[1]) &&
