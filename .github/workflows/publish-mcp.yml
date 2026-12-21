@@ -106,6 +106,8 @@ jobs:
       # Before anything is published: the Registry entry names this endpoint, so
       # it should serve the version by the time the Registry announces it. If the
       # deploy fails, nothing has been published and the run can be started again.
+      # Only the newest release tag deploys, so starting an old tag's run again
+      # cannot put an earlier version back on the endpoint.
       - name: Deploy Worker (tags only)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         working-directory: worker
@@ -114,6 +116,12 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
+          newest=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' | sort -V | tail -1)
+          [ -n "$newest" ] || { echo "Could not list the release tags"; exit 1; }
+          if [ "$newest" != "$GITHUB_REF_NAME" ]; then
+            echo "Not deploying $GITHUB_REF_NAME: $newest is a newer release"
+            exit 0
+          fi
           [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "The CLOUDFLARE_API_TOKEN secret is not set"; exit 1; }
           bun run deploy
 
