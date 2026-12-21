@@ -294,7 +294,7 @@ export function processThought(
 
   // meditate → contemplative pause
   if (input.tag === "meditate" && input.nextStepNeeded) {
-    const { journey } = buildJourney(nextProcess);
+    const { journey, domainJourney } = buildJourney(nextProcess);
     return {
       result: {
         status: "MEDITATION_COMPLETE",
@@ -305,6 +305,7 @@ export function processThought(
         stepNumber: input.stepNumber,
         totalSteps,
         journey,
+        domainJourney,
       },
       thoughtProcess: nextProcess,
     };

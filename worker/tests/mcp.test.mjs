@@ -215,6 +215,11 @@ test("a 2026-07-28 client completes a journey with no handshake", { timeout: 60_
       assert.equal(result.ttlMs, 3_600_000, method);
       assert.equal(result.cacheScope, "public", method);
     }
+    // No summary tool on this leg either.
+    await assert.rejects(
+      client.callTool({ name: "lotuswisdom_summary", arguments: {} }),
+      /lotuswisdom_summary not found/,
+    );
   } finally {
     await client.close();
   }

@@ -4,7 +4,7 @@
 
 ## What This Is
 
-An MCP server whose main tool, `lotuswisdom`, facilitates structured contemplation through wisdom domains. The tool processes your thinking internally and tracks your journey across different modes of understanding. A companion `lotuswisdom_summary` tool reports the journey so far. Both return structured output (`structuredContent`) alongside text. They do not modify user files or external business data; local stdio calls update the in-memory journey, and the hosted worker records usage analytics.
+An MCP server whose main tool, `lotuswisdom`, facilitates structured contemplation through wisdom domains. The tool processes your thinking internally and tracks your journey across different modes of understanding. The local stdio server also has a `lotuswisdom_summary` tool, which reports the journey it has recorded; the hosted endpoint keeps no journey and does not offer it. Both tools return structured output (`structuredContent`) alongside text. They do not modify user files or external business data; local stdio calls update the in-memory journey, and the hosted worker records usage analytics.
 
 ## How To Use
 

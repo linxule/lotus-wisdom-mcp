@@ -36586,7 +36586,7 @@ function processThought(input2, thoughtProcess) {
     };
   }
   if (input2.tag === "meditate" && input2.nextStepNeeded) {
-    const { journey: journey2 } = buildJourney(nextProcess);
+    const { journey: journey2, domainJourney: domainJourney2 } = buildJourney(nextProcess);
     return {
       result: {
         status: "MEDITATION_COMPLETE",
@@ -36596,7 +36596,8 @@ function processThought(input2, thoughtProcess) {
         instruction: "Continue with what arose from stillness",
         stepNumber: input2.stepNumber,
         totalSteps,
-        journey: journey2
+        journey: journey2,
+        domainJourney: domainJourney2
       },
       thoughtProcess: nextProcess
     };
