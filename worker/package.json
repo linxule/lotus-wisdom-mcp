@@ -15,10 +15,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261217.1",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@modelcontextprotocol/client": "2.6.0",
-    "cf": "^1.2.0",
+    "cf": "^1.4.0",
     "typescript": "^7.1.2",
-    "wrangler": "^4.176.1"
+    "wrangler": "^4.177.0"
   }
 }
